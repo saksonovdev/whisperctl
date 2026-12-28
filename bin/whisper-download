@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+models = {
+    'small': ('ggml-small-q5_1.bin', 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb'),
+    'turbo': ('ggml-large-v3-turbo-q5_0.bin', '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2'),
+}
+
+
+def digest(file):
+    h = hashlib.sha256()
+    with file.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+if len(sys.argv) != 2 or sys.argv[1] not in models:
+    sys.exit('Usage: whisperctl download small|turbo')
+name, expected = models[sys.argv[1]]
+directory = Path(os.getenv('WHISPER_MODELS', '~/.cache/whisper-models')).expanduser()
+directory.mkdir(parents=True, exist_ok=True)
+target = directory / name
+if target.exists():
+    if digest(target) != expected:
+        sys.exit(f'Checksum mismatch: move {target} aside before retrying')
+else:
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        part = Path(tmp) / name
+        subprocess.run(['curl', '-fL', '--proto', '=https', '--proto-redir', '=https',
+                        '--retry', '3', '-o', str(part),
+                        'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/' + name], check=True)
+        if digest(part) != expected:
+            sys.exit('SHA-256 mismatch; model not installed')
+        os.link(part, target)
+print('SHA-256 OK:', target)

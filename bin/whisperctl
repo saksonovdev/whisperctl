@@ -12,10 +12,23 @@ import urllib.request
 
 os.umask(0o077)
 home = Path.home()
+config = Path(os.getenv('WHISPER_CONFIG', home / '.config/whisperctl/whisper.conf'))
+if config.is_file():
+    for line in config.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        key, sep, value = line.partition('=')
+        if not sep or key not in {'WHISPER_PORT', 'WHISPER_LANG', 'WHISPER_THREADS',
+                                   'WHISPER_SERVER', 'WHISPER_STATE', 'WHISPER_MODELS'}:
+            sys.exit(f'Invalid configuration key: {key}')
+        os.environ.setdefault(key, os.path.expanduser(value.strip()))
 state = Path(os.getenv('WHISPER_STATE', home / '.whisper-watchdog'))
 state.mkdir(mode=0o700, parents=True, exist_ok=True)
 models = {'small': 'ggml-small-q5_1.bin', 'turbo': 'ggml-large-v3-turbo-q5_0.bin'}
 port = int(os.getenv('WHISPER_PORT', '18765'))
+if not 1 <= port <= 65535 or not 1 <= int(os.getenv('WHISPER_THREADS', '6')) <= 256:
+    sys.exit('Invalid port or threads')
 server = Path(os.getenv('WHISPER_SERVER', home / 'whisper.cpp/build/bin/whisper-server'))
 logs = state / 'events.log'
 
@@ -69,6 +82,10 @@ def running():
 
 
 def supervise():
+    import signal
+    def on_exit(*_):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, on_exit)
     lock = acquire('supervisor.lock')
     if not lock:
         return
@@ -131,10 +148,14 @@ def start():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('action', nargs='?', default='status', choices=
-                        'start stop restart status health logs model models enable disable auto watch'.split())
+                        'start stop restart status health logs model models download enable disable auto watch'.split())
     parser.add_argument('name', nargs='?', choices=models)
     args = parser.parse_args()
     op = args.action
+    if op == 'download':
+        if not args.name:
+            parser.error('specify small or turbo')
+        sys.exit(subprocess.call([sys.executable, str(Path(__file__).resolve().with_name('whisper-download')), args.name]))
     if op == 'watch':
         return supervise()
     if op == 'logs':
@@ -150,7 +171,7 @@ def main():
     if op == 'disable':
         enabled.unlink(missing_ok=True)
     if op == 'enable':
-        enabled.touch()
+        command(selected())
     if op == 'auto' and (not enabled.exists() or (state / 'paused').exists()):
         return
     if op == 'model':
@@ -169,6 +190,8 @@ def main():
         stop()
     if op in ('start', 'restart', 'auto', 'enable'):
         start()
+    if op == 'enable':
+        enabled.touch()
     print(f'watchdog={running()} healthy={healthy()} model={selected()} '
           f'enabled={enabled.exists()} paused={(state / "paused").exists()} port={port}')
 

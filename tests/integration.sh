@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=$(mktemp -d)
+export HOME=$base/home PREFIX=$base/prefix
+mkdir -p "$HOME"
+unset WHISPER_CONFIG WHISPER_STATE WHISPER_PORT WHISPER_SERVER WHISPER_MODELS
+export PATH="$PREFIX/bin:$PATH"
+mkdir -p "$HOME/.cache/whisper-models" "$HOME/whisper.cpp/build/bin"
+if [[ ${1:-} == --real ]]; then
+ ln -s "$2/whisper.cpp/build/bin/whisper-server" "$HOME/whisper.cpp/build/bin/whisper-server"
+ for m in small-q5_1 large-v3-turbo-q5_0; do ln -s "$2/.cache/whisper-models/ggml-$m.bin" "$HOME/.cache/whisper-models/"; done
+else
+ mock="$HOME/whisper.cpp/build/bin/whisper-server"
+ printf '#!%s\n' "$(command -v python3)" > "$mock"
+ cat >> "$mock" <<'PY'
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class Health(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"status":"ok"}')
+HTTPServer(('127.0.0.1', int(sys.argv[sys.argv.index('--port')+1])), Health).serve_forever()
+PY
+ chmod +x "$mock"
+ touch "$HOME/.cache/whisper-models/ggml-"{small-q5_1,large-v3-turbo-q5_0}.bin
+fi
+bash install.sh --no-packages --no-build --no-download --boot
+trap 'bash uninstall.sh' EXIT
+port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+sed -i "s/18765/$port/" "$HOME/.config/whisperctl/whisper.conf"
+if [[ ${1:-} == --real ]]; then
+ whisperctl download small; whisperctl download turbo
+elif whisperctl download small; then exit 1; fi
+whisperctl enable
+whisperctl health
+whisperctl model turbo
+whisperctl health
+whisperctl model small
+whisperctl restart
+whisperctl stop
+bash "$HOME/.termux/boot/90-whisperctl"
+if whisperctl health; then exit 1; fi
+whisperctl logs
+bash uninstall.sh
+trap - EXIT
+test ! -e "$PREFIX/bin/whisperctl"
+test ! -e "$HOME/.termux/boot/90-whisperctl"
+test -f "$HOME/.config/whisperctl/whisper.conf"
+echo PASS

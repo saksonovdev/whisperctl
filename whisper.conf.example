@@ -1,0 +1,7 @@
+# KEY=value (not shell code). Environment variables take precedence.
+WHISPER_PORT=18765
+WHISPER_LANG=ru
+WHISPER_THREADS=6
+# WHISPER_SERVER=~/whisper.cpp/build/bin/whisper-server
+# WHISPER_MODELS=~/.cache/whisper-models
+# WHISPER_STATE=~/.whisper-watchdog

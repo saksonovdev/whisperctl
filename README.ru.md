@@ -2,7 +2,25 @@
 
 Независимый менеджер сервера whisper.cpp. Наблюдатель перезапускает завершившийся процесс с задержкой от 2 до 60 секунд. Зависания не отслеживает. Аудио и текст в журнал менеджера не записываются.
 
-Установите Git и Python 3.10+, соберите whisper.cpp с `WHISPER_BUILD_SERVER=ON`. Нужны `~/whisper.cpp/build/bin/whisper-server` и `~/.cache/whisper-models/ggml-small-q5_1.bin`. Для Turbo добавьте `ggml-large-v3-turbo-q5_0.bin`. [Команды установки и параметры](README.md#setup).
+## Установка в Termux
+
+```sh
+pkg install git
+git clone https://github.com/saksonovdev/whisperctl.git
+cd whisperctl
+bash install.sh
+whisperctl start
+whisperctl status
+```
+
+Установщик ставит зависимости, при необходимости собирает whisper.cpp и загружает Small (~190 МБ), проверяя SHA-256. Перед запуском остановите другие службы на том же порту. Настройки: `~/.config/whisperctl/whisper.conf`. При смене порта или каталога состояния сначала остановите службу.
+
+- `whisperctl download turbo` — загрузить вторую модель (~574 МБ).
+- Для автозапуска установите [Termux:Boot](https://github.com/termux/termux-boot/releases) из совместимого источника, откройте один раз, выполните `bash install.sh --boot`, затем `whisperctl enable`. Ограничения Android могут задержать старт.
+- `bash uninstall.sh` — остановить службу и удалить установленные скрипты, сохранив модели, настройки, исходники и журнал.
+- [Параметры установки](README.md#setup).
+
+## Команды
 
 - `whisperctl start`, `stop`, `restart` — управление процессом.
 - `whisperctl status`, `health`, `logs` — состояние, код проверки API и журнал.
