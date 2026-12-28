@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Manage a private whisper.cpp supervisor. Only its own child is controlled."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+import urllib.request
+
+os.umask(0o077)
+home = Path.home()
+state = Path(os.getenv('WHISPER_STATE', home / '.whisper-watchdog'))
+state.mkdir(mode=0o700, parents=True, exist_ok=True)
+models = {'small': 'ggml-small-q5_1.bin', 'turbo': 'ggml-large-v3-turbo-q5_0.bin'}
+port = int(os.getenv('WHISPER_PORT', '18765'))
+server = Path(os.getenv('WHISPER_SERVER', home / 'whisper.cpp/build/bin/whisper-server'))
+logs = state / 'events.log'
+
+
+def note(message):
+    if logs.exists() and logs.stat().st_size > 65536:
+        logs.replace(state / 'events.old')
+    with logs.open('a') as stream:
+        print(time.strftime('%Y-%m-%d %H:%M:%S'), message, file=stream)
+
+
+def selected():
+    file = state / 'model'
+    return file.read_text().strip() if file.exists() else 'small'
+
+
+def command(name):
+    model = Path(os.getenv('WHISPER_MODELS', home / '.cache/whisper-models')) / models[name]
+    if not server.is_file() or not os.access(server, os.X_OK) or not model.is_file():
+        raise SystemExit(f'Check executable {server} and model {model}')
+    return [str(server), '--host', '127.0.0.1', '--port', str(port),
+            '--inference-path', '/v1/audio/transcriptions', '-m', str(model),
+            '-l', os.getenv('WHISPER_LANG', 'ru'), '-t', os.getenv('WHISPER_THREADS', '6')]
+
+
+def healthy():
+    try:
+        client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with client.open(f'http://127.0.0.1:{port}/health', timeout=2) as response:
+            return json.loads(response.read(4096)).get('status') == 'ok'
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def acquire(name):
+    handle = (state / name).open('a')
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
+
+
+def running():
+    handle = acquire('supervisor.lock')
+    if handle is None:
+        return True
+    handle.close()
+    return False
+
+
+def supervise():
+    lock = acquire('supervisor.lock')
+    if not lock:
+        return
+    delay = 2
+    while not (state / 'paused').exists():
+        name = selected()
+        started = time.monotonic()
+        with open(os.devnull, 'wb') as sink:
+            child = subprocess.Popen(command(name), stdout=sink, stderr=sink)
+        note(f'start {name} pid={child.pid}')
+        try:
+            while child.poll() is None:
+                if (state / 'paused').exists():
+                    return
+                time.sleep(0.5)
+        finally:
+            if child.poll() is None:
+                child.terminate()
+                try:
+                    child.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+            note(f'exit pid={child.pid} code={child.returncode}')
+        if time.monotonic() - started > 60:
+            delay = 2
+        for _ in range(delay * 2):
+            if (state / 'paused').exists():
+                return
+            time.sleep(0.5)
+        delay = min(delay * 2, 60)
+
+
+def stop():
+    (state / 'paused').touch()
+    for _ in range(110):
+        if not running():
+            return
+        time.sleep(0.1)
+    raise SystemExit('Watchdog has not stopped yet')
+
+
+def start():
+    command(selected())
+    if running():
+        return
+    if healthy():
+        raise SystemExit('Existing server on this port; refusing to take it over')
+    (state / 'paused').unlink(missing_ok=True)
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), 'watch'],
+                     start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(100):
+        time.sleep(0.2)
+        if running() and healthy():
+            return
+    raise SystemExit('Startup not confirmed; inspect whisperctl logs')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('action', nargs='?', default='status', choices=
+                        'start stop restart status health logs model models enable disable auto watch'.split())
+    parser.add_argument('name', nargs='?', choices=models)
+    args = parser.parse_args()
+    op = args.action
+    if op == 'watch':
+        return supervise()
+    if op == 'logs':
+        return print(logs.read_text()[-4000:] if logs.exists() else 'No events')
+    if op == 'models':
+        return print(json.dumps(models, indent=2))
+    if op == 'health':
+        sys.exit(0 if healthy() else 1)
+    control = acquire('control.lock')
+    if not control:
+        sys.exit('Another command is in progress')
+    enabled = state / 'enabled'
+    if op == 'disable':
+        enabled.unlink(missing_ok=True)
+    if op == 'enable':
+        enabled.touch()
+    if op == 'auto' and (not enabled.exists() or (state / 'paused').exists()):
+        return
+    if op == 'model':
+        if not args.name:
+            parser.error('specify small or turbo')
+        command(args.name)
+        resume = running()
+        if resume:
+            stop()
+        tmp = state / 'model.new'
+        tmp.write_text(args.name)
+        tmp.replace(state / 'model')
+        if resume:
+            start()
+    if op in ('stop', 'restart'):
+        stop()
+    if op in ('start', 'restart', 'auto', 'enable'):
+        start()
+    print(f'watchdog={running()} healthy={healthy()} model={selected()} '
+          f'enabled={enabled.exists()} paused={(state / "paused").exists()} port={port}')
+
+
+if __name__ == '__main__':
+    main()
