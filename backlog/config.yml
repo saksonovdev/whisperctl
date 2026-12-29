@@ -1,0 +1,10 @@
+project_name: "whisperctl"
+default_status: "To Do"
+statuses: ["To Do", "In Progress", "Done"]
+labels: []
+remote_operations: false
+auto_commit: false
+auto_open_browser: false
+check_active_branches: false
+task_prefix: "task"
+backlog_data_version: "v2.0.2"

@@ -2,3 +2,6 @@ __pycache__/
 *.bin
 *.log
 .env
+
+node_modules/
+.venv/

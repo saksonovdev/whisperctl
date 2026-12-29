@@ -12,3 +12,21 @@ jobs:
           persist-credentials: false
       - run: python3 -m py_compile bin/whisperctl bin/whisper-download
       - run: bash tests/integration.sh
+  planning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      OPENSPEC_TELEMETRY: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node node_modules/.bin/openspec validate --all --strict
+      - name: Read task cards with Backlog.md
+        run: |
+          node node_modules/.bin/backlog task list --plain | tee /tmp/tasks.txt
+          for n in {1..7}; do grep -qi "TASK-$n" /tmp/tasks.txt; done

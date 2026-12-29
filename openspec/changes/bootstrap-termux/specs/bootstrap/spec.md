@@ -1,0 +1,30 @@
+## ADDED Requirements
+
+### Requirement: Reproducible installation
+The installer SHALL obtain pinned sources, verify the selected model and preserve user configuration on repeat runs.
+
+#### Scenario: Clean install
+- **WHEN** a user follows the quick start on a fresh Termux with network access
+- **THEN** the service starts on loopback and returns text for a bundled WAV file without root or a cloud API key
+
+#### Scenario: Existing data
+- **WHEN** the installer encounters an existing configuration or a model with an unexpected digest
+- **THEN** it preserves both files and reports any digest mismatch without starting an unverified model
+
+### Requirement: Diagnose without repair
+The doctor command SHALL check the local executable, selected model, supervisor and loopback health without starting services or downloading files.
+
+#### Scenario: Missing executable
+- **WHEN** the configured server does not exist
+- **THEN** doctor exits nonzero and describes how to restore the executable
+
+#### Scenario: Healthy installation
+- **WHEN** a managed server is ready and its model checksum matches
+- **THEN** doctor exits zero even if optional boot integration is absent
+
+### Requirement: Safe validation
+Automated bootstrap tests SHALL isolate service state from the host installation.
+
+#### Scenario: Existing production instance
+- **WHEN** integration checks run on a phone with whisperctl already running
+- **THEN** the tests use temporary directories and another port and leave the production process untouched
