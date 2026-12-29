@@ -23,6 +23,8 @@ if config.is_file():
                                    'WHISPER_SERVER', 'WHISPER_STATE', 'WHISPER_MODELS'}:
             sys.exit(f'Invalid configuration key: {key}')
         os.environ.setdefault(key, os.path.expanduser(value.strip()))
+model_dir = Path(os.getenv('WHISPER_MODELS', home / '.cache/whisper-models')).expanduser().absolute()
+os.environ['WHISPER_MODELS'] = str(model_dir)
 state = Path(os.getenv('WHISPER_STATE', home / '.whisper-watchdog'))
 
 models = {'small': 'ggml-small-q5_1.bin', 'turbo': 'ggml-large-v3-turbo-q5_0.bin'}
@@ -58,7 +60,7 @@ def verified(name):
 def command(name):
     if name not in models:
         sys.exit('Unknown model; select small or turbo')
-    model = Path(os.getenv('WHISPER_MODELS', home / '.cache/whisper-models')) / models[name]
+    model = model_dir / models[name]
     if not server.is_file() or not os.access(server, os.X_OK) or not model.is_file():
         raise SystemExit(f'Check executable {server} and model {model}')
     if not verified(name):
@@ -68,9 +70,14 @@ def command(name):
             '-l', os.getenv('WHISPER_LANG', 'ru'), '-t', os.getenv('WHISPER_THREADS', '6')]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def healthy():
     try:
-        client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         with client.open(f'http://127.0.0.1:{port}/health', timeout=2) as response:
             return json.loads(response.read(4096)).get('status') == 'ok'
     except (OSError, ValueError, AttributeError, TypeError):

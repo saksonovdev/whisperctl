@@ -16,6 +16,8 @@ else
  cat >> "$mock" <<'PY'
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+assert Path(sys.argv[sys.argv.index('-m') + 1]).is_file()
 class Health(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -46,6 +48,7 @@ for model in Path.home().glob('.cache/whisper-models/*.bin'):
 p.write_text(data)
 PYFIX
 fi
+export WHISPER_MODELS='~/.cache/whisper-models'
 whisperctl start
 if bash install.sh --no-packages --no-build --start; then exit 1; fi
 whisperctl health
