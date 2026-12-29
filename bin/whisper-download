@@ -20,12 +20,18 @@ def digest(file):
     return h.hexdigest()
 
 
+verify_only = sys.argv[1:2] == ['--verify']
+if verify_only:
+    del sys.argv[1]
 if len(sys.argv) != 2 or sys.argv[1] not in models:
     sys.exit('Usage: whisperctl download small|turbo')
 name, expected = models[sys.argv[1]]
 directory = Path(os.getenv('WHISPER_MODELS', '~/.cache/whisper-models')).expanduser()
-directory.mkdir(parents=True, exist_ok=True)
+if not verify_only:
+    directory.mkdir(parents=True, exist_ok=True)
 target = directory / name
+if verify_only and not target.is_file():
+    sys.exit(f"Missing model: run whisperctl download {sys.argv[1]}")
 if target.exists():
     if digest(target) != expected:
         sys.exit(f'Checksum mismatch: move {target} aside before retrying')

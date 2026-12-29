@@ -24,10 +24,14 @@ if config.is_file():
             sys.exit(f'Invalid configuration key: {key}')
         os.environ.setdefault(key, os.path.expanduser(value.strip()))
 state = Path(os.getenv('WHISPER_STATE', home / '.whisper-watchdog'))
-state.mkdir(mode=0o700, parents=True, exist_ok=True)
+
 models = {'small': 'ggml-small-q5_1.bin', 'turbo': 'ggml-large-v3-turbo-q5_0.bin'}
-port = int(os.getenv('WHISPER_PORT', '18765'))
-if not 1 <= port <= 65535 or not 1 <= int(os.getenv('WHISPER_THREADS', '6')) <= 256:
+try:
+    port = int(os.getenv('WHISPER_PORT', '18765'))
+    threads = int(os.getenv('WHISPER_THREADS', '6'))
+except ValueError:
+    sys.exit('Port and threads must be integers')
+if not 1 <= port <= 65535 or not 1 <= threads <= 256:
     sys.exit('Invalid port or threads')
 server = Path(os.getenv('WHISPER_SERVER', home / 'whisper.cpp/build/bin/whisper-server'))
 logs = state / 'events.log'
@@ -59,7 +63,7 @@ def healthy():
         client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with client.open(f'http://127.0.0.1:{port}/health', timeout=2) as response:
             return json.loads(response.read(4096)).get('status') == 'ok'
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, TypeError):
         return False
 
 
@@ -145,13 +149,47 @@ def start():
     raise SystemExit('Startup not confirmed; inspect whisperctl logs')
 
 
+def doctor():
+    import platform
+    import shutil
+    print(f'{platform.system()} {platform.machine()} | Python {platform.python_version()} | port {port}')
+    print(f'Free space in HOME: {shutil.disk_usage(home).free // (1024 ** 2)} MiB')
+    name = selected()
+    loader = Path(__file__).resolve().with_name('whisper-download')
+    model_ok = name in models and loader.is_file() and subprocess.call(
+        [sys.executable, str(loader), '--verify', name]) == 0
+    # Probe only an existing lock file, never create directories during diagnosis.
+    active = False
+    try:
+        with (state / 'supervisor.lock').open('rb') as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        active = True
+    except FileNotFoundError:
+        pass
+    checks = [
+        (server.is_file() and os.access(server, os.X_OK), 'server executable', 'check WHISPER_SERVER or rerun install.sh'),
+        (model_ok, 'model checksum', 'check model selection and model directory'),
+        (active, 'supervisor', 'run whisperctl start'),
+        (healthy(), 'loopback /health', 'check whisperctl logs and WHISPER_PORT'),
+    ]
+    for passed, label, remedy in checks:
+        print('OK  ' + label if passed else 'FAIL ' + label + ': ' + remedy)
+    hook = home / '.termux/boot/90-whisperctl'
+    print('Boot hook (optional):', 'executable' if os.access(hook, os.X_OK) else 'absent')
+    return 0 if all(ok for ok, _, _ in checks) else 1
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('action', nargs='?', default='status', choices=
-                        'start stop restart status health logs model models download enable disable auto watch'.split())
+                        'start stop restart status doctor health logs model models download enable disable auto watch'.split())
     parser.add_argument('name', nargs='?', choices=models)
     args = parser.parse_args()
     op = args.action
+    if op == "doctor":
+        sys.exit(doctor())
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
     if op == 'download':
         if not args.name:
             parser.error('specify small or turbo')

@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Opt-in network test: no host package installation, isolated engine and weights.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=$(mktemp -d "${TMPDIR:-/tmp}/whisperctl-bootstrap.XXXXXXXX")
+toolchain_prefix=${PREFIX:-/usr}
+export HOME="$base/home" PREFIX="$base/prefix"
+unset WHISPER_CONFIG WHISPER_STATE WHISPER_SERVER WHISPER_MODELS WHISPER_LANG WHISPER_THREADS
+mkdir -p "$HOME" "$PREFIX/bin"
+if [[ -f $toolchain_prefix/include/android/api-level.h ]]; then
+ mkdir -p "$PREFIX/include/android"
+ cp "$toolchain_prefix/include/android/api-level.h" "$PREFIX/include/android/"
+fi
+export PATH="$PREFIX/bin:$PATH"
+export WHISPER_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+[[ $WHISPER_PORT =~ ^[0-9]+$ && $WHISPER_PORT != 18765 ]] || exit 1
+cleanup(){
+ if [[ -x $PREFIX/bin/whisperctl ]]; then "$PREFIX/bin/whisperctl" stop || return 1; fi
+ rm -rf -- "$base"
+}
+trap cleanup EXIT
+bash install.sh --no-packages --start
+cfg=$HOME/.config/whisperctl/whisper.conf
+echo '# test marker' >> "$cfg"
+bash install.sh --no-packages
+grep -qx '# test marker' "$cfg"
+curl --noproxy '*' -fsS --max-time 120 -F "file=@$HOME/whisper.cpp/samples/jfk.wav" -F language=en -F model=whisper-1 "http://127.0.0.1:$WHISPER_PORT/v1/audio/transcriptions" | python3 -c 'import json,sys; assert "country" in json.load(sys.stdin)["text"].lower()'
+whisperctl stop
+if whisperctl doctor; then exit 1; fi
+bash uninstall.sh
+test -s "$cfg"
+echo 'PASS: real engine, verified model, transcription, repeat install, offline diagnostics, uninstall'
