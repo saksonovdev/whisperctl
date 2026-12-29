@@ -1,4 +1,6 @@
 # whisperctl · управление Whisper в Termux
+[Установка с нуля](docs/termux.ru.md) · [План разработки](backlog.md)
+
 
 Независимый менеджер сервера whisper.cpp. Наблюдатель перезапускает завершившийся процесс с задержкой от 2 до 60 секунд. Зависания не отслеживает. Аудио и текст в журнал менеджера не записываются.
 
@@ -6,7 +8,7 @@
 
 ```sh
 pkg install git
-git clone https://github.com/saksonovdev/whisperctl.git
+git clone -b feat/termux-bootstrap https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh
 whisperctl start
@@ -29,3 +31,5 @@ whisperctl status
 - `whisperctl disable` — отключить автозапуск без остановки. `stop` приостанавливает автозапуск до команды `start` или `enable`.
 
 Адрес: `http://127.0.0.1:18765/v1/audio/transcriptions`. Сервер не требует ключа, к нему могут обращаться другие приложения на телефоне. Не запускайте два менеджера на одном порту.
+
+Для диагностики используйте `whisperctl doctor`. Запуск и смена модели требуют совпадения SHA-256. Внешние веса с другими контрольными суммами не поддерживаются.

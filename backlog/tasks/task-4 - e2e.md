@@ -1,7 +1,7 @@
 ---
 id: TASK-4
 title: "Реальная сборка и распознавание"
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-29 12:11'
 labels: [v0.2.0]
@@ -17,5 +17,5 @@ OpenSpec: bootstrap-termux, шаг 1.4.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 В изолированном HOME собрать движок, скачать модель, проверить WAV и повторную установку.
+- [x] #1 В изолированном HOME собрать движок, скачать модель, проверить WAV и повторную установку.
 <!-- AC:END -->
