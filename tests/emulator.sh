@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Disposable GitHub-hosted AVD only. Never install on a developer's phone.
 set -euo pipefail
-[[ ${GITHUB_ACTIONS:-} == true && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
 export ANDROID_SERIAL=$(adb get-serialno)
 [[ $ANDROID_SERIAL =~ ^emulator-[0-9]+$ ]]
 adb install "$RUNNER_TEMP/termux.apk"
@@ -26,11 +26,12 @@ finish() {
  set +e
  if ((rc != 0)); then
   echo "Android bootstrap failed (exit $rc); diagnostics before cleanup" >&2
-  termux 'whisperctl status; whisperctl logs; cat /proc/loadavg; grep MemAvailable /proc/meminfo; ps -A -o pid,etime,pcpu,rss,comm | grep -E "whisper|python"'
+  termux 'if command -v whisperctl >/dev/null; then whisperctl status; whisperctl logs; fi; grep MemAvailable /proc/meminfo; ps -A -o pid,etime,pcpu,rss,comm | grep -E "whisper|python"'
  fi
  if termux 'cd "$HOME/project" && bash -s' <<'CLEAN'
 set -eu
-if [[ -x $PREFIX/bin/whisperctl ]]; then bash uninstall.sh </dev/null; fi
+test -x "$PREFIX/bin/whisperctl"
+bash uninstall.sh </dev/null
 for f in "$PREFIX"/bin/whisper{ctl,-download,-watchdog} "$HOME/.termux/boot/90-whisperctl"; do
  test ! -e "$f"
 done
@@ -54,6 +55,16 @@ Dpkg::Options { "--force-confdef"; "--force-confold"; };
 APT
 # Keep the release defaults unchanged outside this disposable guest.
 export WHISPER_THREADS=2
+# Virtual AMD CPUs can make clang infer a 32-bit athlon-xp from -march=native.
+# Limit the workaround to this guest, enabling only advertised x86 extensions.
+export CMAKE_TOOLCHAIN_FILE="$HOME/avd-cpu.cmake"
+echo 'set(GGML_NATIVE OFF CACHE BOOL "AVD CPU")' > "$CMAKE_TOOLCHAIN_FILE"
+for ext in SSE42 AVX AVX2 BMI2 FMA F16C; do
+ flag=${ext,,}; if [[ $flag == sse42 ]]; then flag=sse4_2; fi
+ value=OFF
+ if grep -qw "$flag" /proc/cpuinfo; then value=ON; fi
+ echo "set(GGML_$ext $value CACHE BOOL \"AVD CPU\")" >> "$CMAKE_TOOLCHAIN_FILE"
+done
 base=http://127.0.0.1:18765
 bash install.sh --start --boot </dev/null
 whisperctl doctor
@@ -84,7 +95,7 @@ whisperctl health
 GUEST
 
 # Only a disposable, explicitly selected GitHub AVD may cross this boundary.
-[[ $GITHUB_ACTIONS == true && $ANDROID_SERIAL =~ ^emulator-[0-9]+$ && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+[[ $GITHUB_ACTIONS == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && $ANDROID_SERIAL =~ ^emulator-[0-9]+$ && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
 boot_count() { adb shell settings get global boot_count | tr -d '\r'; }
 before=$(boot_count)
 [[ $before =~ ^[0-9]+$ ]]
