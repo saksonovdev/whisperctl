@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import fcntl
 import hashlib
 import os
 from pathlib import Path
@@ -30,18 +31,27 @@ directory = Path(os.getenv('WHISPER_MODELS', '~/.cache/whisper-models')).expandu
 if not verify_only:
     directory.mkdir(parents=True, exist_ok=True)
 target = directory / name
-if verify_only and not target.is_file():
-    sys.exit(f"Missing model: run whisperctl download {sys.argv[1]}")
-if target.exists():
+if verify_only or target.exists():
+    if not target.is_file():
+        sys.exit(f'Missing model: run whisperctl download {sys.argv[1]}')
     if digest(target) != expected:
         sys.exit(f'Checksum mismatch: move {target} aside before retrying')
 else:
-    with tempfile.TemporaryDirectory(dir=directory) as tmp:
-        part = Path(tmp) / name
-        subprocess.run(['curl', '-fL', '--proto', '=https', '--proto-redir', '=https',
-                        '--retry', '3', '-o', str(part),
-                        'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/' + name], check=True)
-        if digest(part) != expected:
-            sys.exit('SHA-256 mismatch; model not installed')
-        os.link(part, target)
+    # Termux Python lacks os.link. Serialize publishers and rename within one filesystem.
+    with (directory / (name + '.lock')).open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.path.lexists(target):
+            if not target.is_file() or digest(target) != expected:
+                sys.exit('Target already exists with unexpected contents')
+        else:
+            with tempfile.TemporaryDirectory(dir=directory) as tmp:
+                part = Path(tmp) / name
+                subprocess.run(['curl', '-fL', '--proto', '=https', '--proto-redir', '=https',
+                                '--connect-timeout', '30', '--max-time', '1800', '--retry', '3',
+                                '-o', str(part), 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/' + name], check=True)
+                if digest(part) != expected:
+                    sys.exit('SHA-256 mismatch; model not installed')
+                if os.path.lexists(target):
+                    sys.exit('Target appeared during download; retry to verify')
+                os.rename(part, target)
 print('SHA-256 OK:', target)
