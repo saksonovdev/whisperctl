@@ -69,3 +69,31 @@ with tempfile.TemporaryDirectory() as tmp:
     assert target.stat().st_ino == inode and target.read_bytes() == b'other writer'
     assert 'SHA-256 OK' not in output.getvalue()
     print('PASS: conflicting download preserves inode and bytes without flock')
+
+# Simulate older platforms without the libc wrapper, including Android without link().
+from types import SimpleNamespace
+import errno
+
+with tempfile.TemporaryDirectory() as tmp, patch('ctypes.CDLL', return_value=object()):
+    stage = Path(tmp) / 'verified'
+    stage.write_bytes(fixture)
+    target = stage.with_name('published')
+    publish = api['publish']
+    with patch.dict(publish.__globals__, os=SimpleNamespace()):
+        try:
+            publish(stage, target)
+        except OSError as exc:
+            assert exc.errno == errno.ENOTSUP
+        else:
+            raise AssertionError('unsafe publication without kernel support')
+        assert not target.exists() and stage.read_bytes() == fixture
+    if hasattr(os, 'link'):
+        publish(stage, target)
+        assert target.read_bytes() == fixture
+        try:
+            publish(stage, target)
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError('hard-link fallback replaced an existing file')
+    print('PASS: unsupported publication fails closed; hard-link path tested where available')

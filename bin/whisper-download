@@ -56,7 +56,9 @@ if verify_only or target.exists():
     if digest(target) != expected:
         sys.exit(f'Checksum mismatch: move {target} aside before retrying')
 else:
-    # Termux Python lacks os.link. Serialize publishers and rename within one filesystem.
+    if not hasattr(ctypes.CDLL(None), 'renameat2') and not hasattr(os, 'link'):
+        sys.exit('Atomic model install requires Android 11+ or hard links; no download started')
+    # Serialize cooperating publishers; the kernel also excludes external writers.
     with (directory / (name + '.lock')).open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if os.path.lexists(target):

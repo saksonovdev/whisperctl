@@ -1,5 +1,8 @@
 # whisperctl on a fresh Termux installation
 
+Automatic model installation in Termux requires Android 11+ (API 30) or hard-link support. Existing models can still be verified without either.
+
+
 Pre-release branch `feat/termux-bootstrap`. Open the [official Termux app](https://github.com/termux/termux-app/releases) once. Run inside private HOME, not shared Android storage. Packages, GitHub and Hugging Face need internet during setup. Inference is local; root, microphone access, an agent app, Node and pip packages are not required.
 
 ```sh

@@ -22,7 +22,10 @@ export DEBIAN_FRONTEND=noninteractive JOBS=2
 apt-get update </dev/null
 apt-get -o Dpkg::Options::=--force-confold -y upgrade </dev/null
 # APT policy is limited to this disposable emulator. Exercise real pkg install.
-echo 'APT::Get::Assume-Yes "true";' > "$PREFIX/etc/apt/apt.conf.d/99-test-yes"
+cat > "$PREFIX/etc/apt/apt.conf.d/99-test-yes" <<'APT'
+APT::Get::Assume-Yes "true";
+Dpkg::Options { "--force-confdef"; "--force-confold"; };
+APT
 bash install.sh --start </dev/null
 trap 'whisperctl stop' EXIT
 whisperctl doctor

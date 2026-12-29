@@ -1,4 +1,7 @@
 # whisperctl
+
+Automatic model installation in Termux requires Android 11+ (API 30) or hard-link support. Existing models can still be verified without either.
+
 [Fresh Termux guide](docs/termux.md) · [Roadmap](backlog.md)
 
 
