@@ -2,7 +2,11 @@
 # Disposable GitHub-hosted AVD only. Never install on a developer's phone.
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+export ANDROID_SERIAL=$(adb get-serialno)
+[[ $ANDROID_SERIAL =~ ^emulator-[0-9]+$ ]]
 adb install "$RUNNER_TEMP/termux.apk"
+adb install "$RUNNER_TEMP/boot.apk"
+adb shell am start -W -n com.termux.boot/.BootActivity
 adb shell am start -W -n com.termux/.app.TermuxActivity
 prefix=/data/data/com.termux/files/usr
 home=/data/data/com.termux/files/home
@@ -15,7 +19,29 @@ adb shell run-as com.termux test -x "$prefix/bin/bash"
 termux() {
  adb shell -T "run-as com.termux /system/bin/env HOME=$home PREFIX=$prefix TMPDIR=$prefix/tmp LANG=C.UTF-8 PATH=$prefix/bin:/system/bin LD_PRELOAD=$prefix/lib/libtermux-exec.so $prefix/bin/bash -c '$1'"
 }
-git archive HEAD bin install.sh uninstall.sh whisper.conf.example | termux 'cd "$HOME" && mkdir project && cd project && tar xf -'
+git archive HEAD tests/port_closed.py bin install.sh uninstall.sh whisper.conf.example | termux 'cd "$HOME" && mkdir project && cd project && tar xf -'
+finish() {
+ local rc=$?
+ trap - EXIT
+ set +e
+ if ((rc != 0)); then
+  echo "Android bootstrap failed (exit $rc); diagnostics before cleanup" >&2
+  termux 'whisperctl status; whisperctl logs; cat /proc/loadavg; grep MemAvailable /proc/meminfo; ps -A -o pid,etime,pcpu,rss,comm | grep -E "whisper|python"'
+ fi
+ if termux 'cd "$HOME/project" && bash -s' <<'CLEAN'
+set -eu
+if [[ -x $PREFIX/bin/whisperctl ]]; then bash uninstall.sh </dev/null; fi
+for f in "$PREFIX"/bin/whisper{ctl,-download,-watchdog} "$HOME/.termux/boot/90-whisperctl"; do
+ test ! -e "$f"
+done
+python3 tests/port_closed.py
+CLEAN
+ then echo 'Cleanup confirmed: uninstall; TCP connection refused'
+ else echo 'FAIL: cleanup not confirmed' >&2; if ((rc==0)); then rc=1; fi; fi
+ if ((rc==0)); then echo "PASS: install, transcription, reboot, autostart, uninstall"; fi
+ exit "$rc"
+}
+trap finish EXIT
 termux 'cd "$HOME/project" && bash -s' <<'GUEST'
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive JOBS=2
@@ -29,35 +55,10 @@ APT
 # Keep the release defaults unchanged outside this disposable guest.
 export WHISPER_THREADS=2
 base=http://127.0.0.1:18765
-finish() {
- local rc=$?
- trap - EXIT
- set +e
- if ((rc != 0)); then
-  echo "Android bootstrap failed (exit $rc); diagnostics before cleanup" >&2
-  whisperctl status
-  whisperctl logs
-  curl --noproxy '*' -sS --max-time 4 "$base/health"
-  echo
-  cat /proc/loadavg
-  grep -E 'MemAvailable|MemTotal' /proc/meminfo
-  ps -A -o pid,etime,pcpu,rss,comm | grep -E 'whisper|python'
- fi
- if [[ -x $PREFIX/bin/whisperctl ]]; then
-  if bash uninstall.sh </dev/null && [[ ! -e $PREFIX/bin/whisperctl && ! -e $PREFIX/bin/whisper-download && ! -e $PREFIX/bin/whisper-watchdog ]] && ! curl --noproxy '*' -s --max-time 4 -o /dev/null "$base/health"; then
-   echo 'PASS: uninstall'
-  else
-   echo 'FAIL: uninstall' >&2
-   if ((rc == 0)); then rc=1; fi
-  fi
- elif ((rc == 0)); then
-  rc=1
- fi
- exit "$rc"
-}
-trap finish EXIT
-bash install.sh --start </dev/null
+bash install.sh --start --boot </dev/null
 whisperctl doctor
+sed -i 's/^WHISPER_THREADS=.*/WHISPER_THREADS=2/' "$HOME/.config/whisperctl/whisper.conf"
+test -x "$HOME/.termux/boot/90-whisperctl"
 printf 'Guest CPUs: '; nproc
 response=$(mktemp)
 code=$(curl --noproxy '*' -sS --connect-timeout 5 --max-time 600 -o "$response" -w '%{http_code}' \
@@ -77,7 +78,31 @@ except (ValueError, UnicodeError):
 text = data.get('text') if isinstance(data, dict) else None
 if not isinstance(text, str) or 'country' not in text.lower():
     sys.exit('Test recording was not recognized')
-print('PASS: fresh x86_64 Termux install, model and WAV inference')
+print('Verified: fresh x86_64 Termux install, model and WAV inference')
 PYTEST
 whisperctl health
 GUEST
+
+# Only a disposable, explicitly selected GitHub AVD may cross this boundary.
+[[ $GITHUB_ACTIONS == true && $ANDROID_SERIAL =~ ^emulator-[0-9]+$ && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
+boot_count() { adb shell settings get global boot_count | tr -d '\r'; }
+before=$(boot_count)
+[[ $before =~ ^[0-9]+$ ]]
+adb -s "$ANDROID_SERIAL" reboot
+timeout 180 adb wait-for-device
+for n in {1..100}; do
+ if [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then
+  after=$(boot_count)
+  if [[ $after =~ ^[0-9]+$ ]] && ((after > before)); then break; fi
+ fi
+ sleep 2
+done
+[[ ${after:-} =~ ^[0-9]+$ ]] && ((after > before)) || exit 1
+adb shell wm dismiss-keyguard
+# No manual start, no synthetic broadcast and no manual hook invocation.
+for n in {1..60}; do
+ if termux 'whisperctl health'; then break; fi
+ sleep 3
+done
+termux 'whisperctl doctor && whisperctl health'
+echo "Verified: Termux:Boot restored managed service ($before -> $after)"

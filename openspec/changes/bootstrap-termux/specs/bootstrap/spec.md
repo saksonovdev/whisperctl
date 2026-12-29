@@ -32,3 +32,8 @@ Automated bootstrap tests SHALL isolate service state from the host installation
 #### Scenario: Existing production instance
 - **WHEN** integration checks run on a phone with whisperctl already running
 - **THEN** the tests use temporary directories and another port and leave the production process untouched
+
+#### Scenario: Boot recovery and confirmed shutdown
+- **WHEN** a disposable Android emulator with Termux:Boot and an enabled service completes a real reboot
+- **THEN** the boot count increases and doctor confirms the managed server without a manual start or a simulated broadcast
+- **AND** uninstall removes launchers and the boot hook, with only TCP connection refusal accepted as evidence of a closed port, never a timeout

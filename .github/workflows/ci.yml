@@ -14,6 +14,7 @@ jobs:
       - run: bash tests/integration.sh
       - run: python3 tests/redirect.py
       - run: python3 tests/publish.py
+      - run: python3 tests/test_port_closed.py
   planning:
     runs-on: ubuntu-latest
     timeout-minutes: 5

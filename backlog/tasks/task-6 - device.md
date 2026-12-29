@@ -1,7 +1,7 @@
 ---
 id: TASK-6
 title: "Проверка на чистом Android"
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-29 12:11'
 labels: [v0.2.0]
