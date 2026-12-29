@@ -11,6 +11,10 @@ The installer SHALL obtain pinned sources, verify the selected model and preserv
 - **WHEN** the installer encounters an existing configuration or a model with an unexpected digest
 - **THEN** it preserves both files and reports any digest mismatch without starting an unverified model
 
+#### Scenario: Another writer creates the destination
+- **WHEN** a file or dangling symlink appears before the verified model is published
+- **THEN** publication fails atomically without replacing that entry, even if the writer ignores advisory locks
+
 ### Requirement: Diagnose without repair
 The doctor command SHALL check the local executable, selected model, supervisor and loopback health without starting services or downloading files.
 

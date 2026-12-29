@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import ctypes
+import errno
 import fcntl
 import hashlib
 import os
@@ -11,6 +13,23 @@ models = {
     'small': ('ggml-small-q5_1.bin', 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb'),
     'turbo': ('ggml-large-v3-turbo-q5_0.bin', '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2'),
 }
+
+
+def publish(part, target):
+    # Android can forbid hard links. Both files live on the same filesystem.
+    # Do not fall back to a check followed by a replacing rename.
+    rename = getattr(ctypes.CDLL(None, use_errno=True), 'renameat2', None)
+    if rename is None:
+        if hasattr(os, 'link'):
+            os.link(part, target)
+            return
+        raise OSError(errno.ENOTSUP, 'Atomic no-replace publication unavailable')
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    at_fdcwd, noreplace = -100, 1  # Linux AT_FDCWD and RENAME_NOREPLACE
+    if rename(at_fdcwd, os.fsencode(part), at_fdcwd, os.fsencode(target), noreplace) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), str(target))
 
 
 def digest(file):
@@ -51,7 +70,10 @@ else:
                                 '-o', str(part), 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/' + name], check=True)
                 if digest(part) != expected:
                     sys.exit('SHA-256 mismatch; model not installed')
-                if os.path.lexists(target):
+                try:
+                    publish(part, target)
+                except FileExistsError:
                     sys.exit('Target appeared during download; retry to verify')
-                os.rename(part, target)
+                except OSError as exc:
+                    sys.exit(f'Cannot safely publish model: {exc}')
 print('SHA-256 OK:', target)

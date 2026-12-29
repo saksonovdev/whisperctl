@@ -13,6 +13,7 @@ jobs:
       - run: python3 -m py_compile bin/whisperctl bin/whisper-download
       - run: bash tests/integration.sh
       - run: python3 tests/redirect.py
+      - run: python3 tests/publish.py
   planning:
     runs-on: ubuntu-latest
     timeout-minutes: 5
