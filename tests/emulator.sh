@@ -26,12 +26,58 @@ cat > "$PREFIX/etc/apt/apt.conf.d/99-test-yes" <<'APT'
 APT::Get::Assume-Yes "true";
 Dpkg::Options { "--force-confdef"; "--force-confold"; };
 APT
+# Keep the release defaults unchanged outside this disposable guest.
+export WHISPER_THREADS=2
+base=http://127.0.0.1:18765
+finish() {
+ local rc=$?
+ trap - EXIT
+ set +e
+ if ((rc != 0)); then
+  echo "Android bootstrap failed (exit $rc); diagnostics before cleanup" >&2
+  whisperctl status
+  whisperctl logs
+  curl --noproxy '*' -sS --max-time 4 "$base/health"
+  echo
+  cat /proc/loadavg
+  grep -E 'MemAvailable|MemTotal' /proc/meminfo
+  ps -A -o pid,etime,pcpu,rss,comm | grep -E 'whisper|python'
+ fi
+ if [[ -x $PREFIX/bin/whisperctl ]]; then
+  if bash uninstall.sh </dev/null && [[ ! -e $PREFIX/bin/whisperctl && ! -e $PREFIX/bin/whisper-download && ! -e $PREFIX/bin/whisper-watchdog ]] && ! curl --noproxy '*' -s --max-time 4 -o /dev/null "$base/health"; then
+   echo 'PASS: uninstall'
+  else
+   echo 'FAIL: uninstall' >&2
+   if ((rc == 0)); then rc=1; fi
+  fi
+ elif ((rc == 0)); then
+  rc=1
+ fi
+ exit "$rc"
+}
+trap finish EXIT
 bash install.sh --start </dev/null
-trap 'whisperctl stop' EXIT
 whisperctl doctor
-curl --noproxy '*' -fsS --max-time 150 -F "file=@$HOME/whisper.cpp/samples/jfk.wav" -F language=en -F model=whisper-1 http://127.0.0.1:18765/v1/audio/transcriptions | python3 -c 'import json,sys; assert "country" in json.load(sys.stdin)["text"].lower()'
-bash uninstall.sh
-trap - EXIT
-test ! -e "$PREFIX/bin/whisperctl"
-echo 'PASS: fresh x86_64 Termux install, model, inference, uninstall'
+printf 'Guest CPUs: '; nproc
+response=$(mktemp)
+code=$(curl --noproxy '*' -sS --connect-timeout 5 --max-time 600 -o "$response" -w '%{http_code}' \
+ -F "file=@$HOME/whisper.cpp/samples/jfk.wav" -F language=en -F model=whisper-1 \
+ "$base/v1/audio/transcriptions") || { rc=$?; echo "Transcription transport failed: curl $rc" >&2; exit "$rc"; }
+[[ $code == 200 ]] || { echo "Transcription HTTP $code" >&2; exit 1; }
+python3 - "$response" <<'PYTEST'
+import json, sys
+from pathlib import Path
+body = Path(sys.argv[1]).read_bytes()
+if not body.strip():
+    sys.exit('Empty transcription response')
+try:
+    data = json.loads(body)
+except (ValueError, UnicodeError):
+    sys.exit('Invalid transcription JSON')
+text = data.get('text') if isinstance(data, dict) else None
+if not isinstance(text, str) or 'country' not in text.lower():
+    sys.exit('Test recording was not recognized')
+print('PASS: fresh x86_64 Termux install, model and WAV inference')
+PYTEST
+whisperctl health
 GUEST
