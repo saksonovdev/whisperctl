@@ -177,6 +177,12 @@ def upgrade(ctx, argv):
         apply_locked(ctx, op, args, data, paths, home, state, server, current)
 
 
+def managed(raw):
+    # All supported installers emit the marker immediately after the shebang.
+    first, _, rest = raw.partition(b'\n')
+    return first.startswith(b'#!') and rest.startswith(MARK)
+
+
 def read_snapshot(folder):
     require(folder.is_dir() and not folder.is_symlink(), 'Not a managed backup directory')
     entries = list(folder.iterdir())
@@ -201,7 +207,7 @@ def read_snapshot(folder):
         raw = (folder / key).read_bytes()
         require(raw and hashlib.sha256(raw).hexdigest() == digest, 'Backup checksum mismatch')
         if key in NAMES:
-            require(MARK in raw[:256], 'Unmanaged backup command')
+            require(managed(raw), 'Unmanaged backup command')
         contents[key] = raw
     return contents
 
@@ -214,7 +220,7 @@ def apply_locked(ctx, op, args, data, paths, home, state, server, current):
             continue
         require(not p.is_symlink(), f'Refusing symlink: {p}')
         if p.exists() and n != 'revision':
-            require(p.is_file() and MARK in p.read_bytes()[:256], f'Unmanaged file: {p}')
+            require(p.is_file() and managed(p.read_bytes()), f'Unmanaged file: {p}')
     require(all(paths[n].is_file() for n in NAMES if n != 'whisper-update'), 'Missing legacy installation')
     if op == 'migrate':
         require(not paths['whisper-update'].exists(), 'Already migrated; use whisperctl update')

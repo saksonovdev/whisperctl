@@ -168,6 +168,31 @@ with tempfile.TemporaryDirectory() as d:
         child.terminate.assert_called_once()
         child.wait.assert_called_once_with(timeout=8)
         print('PASS: late fsync recovery and child cleanup on startup log failure')
+        # A near-match in an otherwise valid script is not an ownership marker.
+        for location, op in ((root, 'update'), (backup, 'rollback')):
+            name = 'whisper-download'
+            path = location / name
+            original_bytes = path.read_bytes()
+            fake = original_bytes.replace(mod['MARK'], b'#' + mod['MARK'], 1)
+            path.write_bytes(fake)
+            if location == backup:
+                manifest = json.loads(prior['index.json'])
+                manifest[name] = hashlib.sha256(fake).hexdigest()
+                encoded = json.dumps(manifest).encode()
+                (backup/'index.json').write_bytes(encoded)
+                (backup/'.whisperctl-v1').write_text(hashlib.sha256(encoded).hexdigest())
+            unchanged = snapshot()
+            try:
+                apply(cli, [op])
+            except ValueError as exc:
+                assert 'Unmanaged' in str(exc), exc
+            else:
+                raise AssertionError(f'partial marker accepted during {op}')
+            assert snapshot() == unchanged
+            path.write_bytes(original_bytes)
+            for filename in ('index.json', '.whisperctl-v1'):
+                (backup/filename).write_bytes(prior[filename])
+        print('PASS: exact marker required in installed and backup commands')
         foreign = backup / 'unrelated.txt'
         foreign.write_text('keep')
         for action in ('update', 'rollback'):
