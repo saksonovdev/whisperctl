@@ -47,10 +47,10 @@ fi
 bin=$PREFIX/bin; cfg=$HOME/.config/whisperctl; hook=$HOME/.termux/boot/90-whisperctl
 mkdir -p "$bin" "$cfg"
 owned(){
- local first second
  [[ -f $1 && ! -L $1 ]] || return 1
- { IFS= read -r first && IFS= read -r second; } < "$1" || return 1
- [[ $first == '#!'* && $second == '# installed by whisperctl' ]]
+ python3 -I -c 'import sys
+with open(sys.argv[1], "rb") as f:
+    sys.exit(not (f.readline(4096).startswith(b"#!") and f.readline(4096) == b"# installed by whisperctl\n"))' "$1"
 }
 check(){
  if [[ -e $1 || -L $1 ]]; then

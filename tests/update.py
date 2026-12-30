@@ -230,7 +230,7 @@ with tempfile.TemporaryDirectory() as d:
         print('PASS: partial index, unrelated files and unmanaged backup retained')
     helper = root / 'whisper-update'
     original_helper = helper.read_bytes()
-    for wrong in ('## installed by whisperctl', '# other\n# installed by whisperctl'):
+    for wrong in ('## installed by whisperctl', '# other\n# installed by whisperctl', '# installed by whis\x00perctl'):
         foreign = ('#!/usr/bin/env python3\n' + wrong + '\nraise SystemExit(73)\n').encode()
         helper.write_bytes(foreign)
         result = subprocess.run([sys.executable, str(root/'whisperctl'), 'update', '--check'],capture_output=True)

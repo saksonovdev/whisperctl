@@ -113,6 +113,11 @@ def supervise():
     lock = acquire('supervisor.lock')
     if not lock:
         return
+    with lock:
+        supervise_locked()
+
+
+def supervise_locked():
     delay = 2
     while not (state / 'paused').exists():
         name = selected()
