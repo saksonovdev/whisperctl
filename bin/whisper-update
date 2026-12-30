@@ -177,6 +177,35 @@ def upgrade(ctx, argv):
         apply_locked(ctx, op, args, data, paths, home, state, server, current)
 
 
+def read_snapshot(folder):
+    require(folder.is_dir() and not folder.is_symlink(), 'Not a managed backup directory')
+    entries = list(folder.iterdir())
+    require(all(not p.is_symlink() and p.is_file() for p in entries), 'Unexpected backup entry')
+    files = {p.name for p in entries}
+    require({'index.json', '.whisperctl-v1'} <= files, 'Unmanaged backup; move it aside')
+    encoded = (folder / 'index.json').read_bytes()
+    require((folder / '.whisperctl-v1').read_bytes() == hashlib.sha256(encoded).hexdigest().encode(),
+            'Invalid backup marker or index')
+    index = json.loads(encoded)
+    engine = {'engine', 'revision'}
+    require(isinstance(index, dict) and set(index) in (set(NAMES), engine, set(NAMES) | engine),
+            'Incomplete backup index')
+    require(files == {'index.json', '.whisperctl-v1'} | {k for k, v in index.items() if v is not None},
+            'Unexpected or missing backup files')
+    contents = {}
+    for key, digest in index.items():
+        if digest is None:
+            require(key in ('whisper-update', 'revision'), 'Missing required backup file')
+            contents[key] = None
+            continue
+        raw = (folder / key).read_bytes()
+        require(raw and hashlib.sha256(raw).hexdigest() == digest, 'Backup checksum mismatch')
+        if key in NAMES:
+            require(MARK in raw[:256], 'Unmanaged backup command')
+        contents[key] = raw
+    return contents
+
+
 def apply_locked(ctx, op, args, data, paths, home, state, server, current):
     backup = state / 'previous-install'
     require(not backup.is_symlink(), 'Invalid backup path')
@@ -194,14 +223,10 @@ def apply_locked(ctx, op, args, data, paths, home, state, server, current):
         installed = re.findall(rb"^VERSION = '([^']+)'$", paths['whisperctl'].read_bytes(), re.M)
         require(installed == [current.encode()], 'Concurrent update detected; retry with the installed command')
     default_engine = home / 'whisper.cpp/build/bin/whisper-server'
+    prior = read_snapshot(backup) if backup.exists() else None
     if op == 'rollback':
-        index = json.loads((backup / 'index.json').read_text())
-        require(isinstance(index, dict) and index and set(index) <= paths.keys() and all(v or k in ('revision','whisper-update') for k,v in index.items()), 'Invalid backup index')
-        changes = {}
-        for n, digest in index.items():
-            raw = (backup / n).read_bytes() if digest else None
-            require(raw is None or hashlib.sha256(raw).hexdigest() == digest, 'Backup checksum mismatch')
-            changes[n] = raw
+        require(prior is not None, 'No previous installation')
+        changes = prior
     else:
         changes = {} if args.engine else scripts(data)
         if args.all:
@@ -257,7 +282,10 @@ def apply_locked(ctx, op, args, data, paths, home, state, server, current):
             index[n] = hashlib.sha256(raw).hexdigest() if raw is not None else None
             pending[n] = stage(paths[n], changes[n])
             restore[n] = stage(paths[n], raw)
-        durable_file(snap / 'index.json', json.dumps(index).encode())
+        encoded = json.dumps(index).encode()
+        durable_file(snap / 'index.json', encoded)
+        durable_file(snap / '.whisperctl-v1', hashlib.sha256(encoded).hexdigest().encode())
+        require(read_snapshot(snap) == before, 'Snapshot verification failed')
         sync_dir(snap)
         sync_dir(work)
         sync_dir(state)
@@ -272,8 +300,11 @@ def apply_locked(ctx, op, args, data, paths, home, state, server, current):
                 commit(paths[n], tmp)
                 applied.append(n)
             restart()
-            if backup.exists():
+            if prior is not None:
+                require(read_snapshot(backup) == prior, 'Previous backup changed')
                 backup.rename(old)
+            else:
+                require(not os.path.lexists(backup), 'Unexpected backup directory')
             snap.rename(backup)
             sync_dir(state)
             sync_dir(work)

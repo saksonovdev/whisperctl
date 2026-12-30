@@ -168,3 +168,38 @@ with tempfile.TemporaryDirectory() as d:
         child.terminate.assert_called_once()
         child.wait.assert_called_once_with(timeout=8)
         print('PASS: late fsync recovery and child cleanup on startup log failure')
+        foreign = backup / 'unrelated.txt'
+        foreign.write_text('keep')
+        for action in ('update', 'rollback'):
+            unchanged = snapshot()
+            try:
+                apply(cli,[action])
+            except ValueError:
+                pass
+            else:
+                raise AssertionError('foreign data accepted')
+            assert snapshot() == unchanged
+        foreign.unlink()
+        part = json.dumps({'whisperctl':json.loads(prior['index.json'])['whisperctl']}).encode()
+        (backup/'index.json').write_bytes(part)
+        (backup/'.whisperctl-v1').write_text(hashlib.sha256(part).hexdigest())
+        unchanged = snapshot()
+        try:
+            apply(cli,['rollback'])
+        except ValueError as exc:
+            assert 'Incomplete' in str(exc)
+        else:
+            raise AssertionError('partial backup accepted')
+        assert snapshot()==unchanged
+        backup.rename(backup.with_name('invalid-fixture'))
+        backup.mkdir()
+        foreign.write_text('keep')
+        unchanged = snapshot()
+        try:
+            apply(cli,['update'])
+        except ValueError:
+            pass
+        else:
+            raise AssertionError('unmanaged backup accepted')
+        assert unchanged == snapshot()
+        print('PASS: partial index, unrelated files and unmanaged backup retained')
