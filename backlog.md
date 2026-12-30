@@ -1,3 +1,16 @@
+# whisperctl · v0.2.1
+
+[OpenSpec](openspec/changes/safe-updates/proposal.md)
+
+- [TASK-8 · Версии компонентов](backlog/tasks/task-8%20-%20update.md)
+- [TASK-9 · Проверка GitHub Releases](backlog/tasks/task-9%20-%20update.md)
+- [TASK-10 · Проверяемое обновление CLI](backlog/tasks/task-10%20-%20update.md)
+- [TASK-11 · Восстановление и rollback](backlog/tasks/task-11%20-%20update.md)
+- [TASK-12 · Обновление закреплённого движка](backlog/tasks/task-12%20-%20update.md)
+- [TASK-13 · Статус и JSON](backlog/tasks/task-13%20-%20update.md)
+- [TASK-14 · Миграция старых установок на AVD](backlog/tasks/task-14%20-%20update.md)
+- [TASK-15 · Документация обновления RU/EN](backlog/tasks/task-15%20-%20update.md)
+
 # whisperctl · v0.2.0
 
 [OpenSpec](openspec/changes/archive/2026-12-30-bootstrap-termux/proposal.md) · [Сценарии приёмки](openspec/specs/bootstrap/spec.md)
