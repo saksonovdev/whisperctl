@@ -50,7 +50,9 @@ owned(){
  [[ -f $1 && ! -L $1 ]] || return 1
  python3 -I -c 'import sys
 with open(sys.argv[1], "rb") as f:
-    sys.exit(not (f.readline(4096).startswith(b"#!") and f.readline(4096) == b"# installed by whisperctl\n"))' "$1"
+    first = f.readline(4096)
+    sys.exit(not (first.startswith(b"#!") and first.endswith(b"\n") and
+                  f.readline(4096) == b"# installed by whisperctl\n"))' "$1"
 }
 check(){
  if [[ -e $1 || -L $1 ]]; then

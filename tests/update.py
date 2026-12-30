@@ -240,3 +240,20 @@ with tempfile.TemporaryDirectory() as d:
     subprocess.run(['bash','uninstall.sh'],check=True)
     assert helper.read_bytes() == foreign
     print('PASS: never execute, overwrite or uninstall a foreign update helper')
+
+# A bounded read must never manufacture a newline at its size limit.
+for operation in ('install', 'uninstall'):
+    with tempfile.TemporaryDirectory() as tmp:
+        prefix = Path(tmp) / 'prefix'
+        foreign = prefix / 'bin/whisper-update'
+        foreign.parent.mkdir(parents=True)
+        content = b'#!' + b'x' * 4094 + b'# installed by whisperctl\n'
+        foreign.write_bytes(content)
+        env = dict(os.environ, HOME=tmp, PREFIX=str(prefix))
+        cmd = ['bash', operation + '.sh']
+        if operation == 'install':
+            cmd += ['--no-packages', '--no-build', '--no-download']
+        result = subprocess.run(cmd, env=env, capture_output=True)
+        assert foreign.exists() and foreign.read_bytes() == content, operation
+        assert result.returncode == (1 if operation == 'install' else 0), result
+        print('PASS: no false newline at 4096 bytes:', operation)
