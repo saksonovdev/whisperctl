@@ -142,3 +142,29 @@ with tempfile.TemporaryDirectory() as d:
                 raise AssertionError('ignored backup publication failure')
         assert saved()==prior and all(p.read_bytes()==b for p,b in before.items())
         print('PASS: sync and publication failures preserve prior backup')
+        sync = mod['sync_dir']
+        def late_sync(path):
+            if path == cli['state'] and saved() != prior:
+                raise OSError(28, 'late directory flush failure')
+            sync(path)
+        with patch.dict(apply.__globals__,sync_dir=late_sync):
+            try:
+                apply(cli,['update'])
+            except OSError as exc:
+                assert exc.errno==28
+            else:
+                raise AssertionError('ignored late sync failure')
+        assert saved()==prior and all(p.read_bytes()==b for p,b in before.items())
+        child = Mock(); child.poll.return_value=None
+        with patch.dict(cli['supervise'].__globals__, command=lambda n:['stub'],
+                        note=Mock(side_effect=[OSError(28,'logging failed'),None])), \
+                patch('signal.signal'), patch('subprocess.Popen',return_value=child):
+            try:
+                cli['supervise']()
+            except OSError as exc:
+                assert exc.errno==28
+            else:
+                raise AssertionError('expected failed log')
+        child.terminate.assert_called_once()
+        child.wait.assert_called_once_with(timeout=8)
+        print('PASS: late fsync recovery and child cleanup on startup log failure')

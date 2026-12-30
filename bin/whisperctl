@@ -120,8 +120,8 @@ def supervise():
         started = time.monotonic()
         with open(os.devnull, 'wb') as sink:
             child = subprocess.Popen(command(name), stdout=sink, stderr=sink)
-        note(f'start {name} pid={child.pid}')
         try:
+            note(f'start {name} pid={child.pid}')
             while child.poll() is None:
                 if (state / 'paused').exists():
                     return
