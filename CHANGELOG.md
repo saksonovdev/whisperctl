@@ -1,4 +1,4 @@
-# Unreleased · 0.2.0
+# 0.2.0 · 2026-12-30
 
 - Add `whisperctl doctor`, explicit `install.sh --start`, model selection and build preflight checks.
 - Verify model SHA-256 before launch and switching. Publish downloads without replacing concurrent files.

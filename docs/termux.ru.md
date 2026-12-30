@@ -3,7 +3,7 @@
 Для автоматической загрузки моделей в Termux требуется Android 11+ (API 30) или поддержка жёстких ссылок. Проверка уже загруженных моделей от этого не зависит.
 
 
-Для ветки `feat/termux-bootstrap` (подготовка 0.2.0). Установите [Termux](https://github.com/termux/termux-app/releases) из официального релиза и откройте его до появления приглашения. Работайте в приватном HOME, не в Downloads. Не нужны root, разрешение на микрофон, доступ к общим файлам, Node.js, RikkaHub или другой клиент. Интернет нужен для пакетов, GitHub и Hugging Face; после загрузки сервер работает локально.
+Для релиза `v0.2.0`. Установите [Termux](https://github.com/termux/termux-app/releases) из официального релиза и откройте его до появления приглашения. Работайте в приватном HOME, не в Downloads. Не нужны root, разрешение на микрофон, доступ к общим файлам, Node.js, RikkaHub или другой клиент. Интернет нужен для пакетов, GitHub и Hugging Face; после загрузки сервер работает локально.
 
 ## Первый запуск
 
@@ -13,7 +13,7 @@
 pkg update && pkg install git
 mkdir -p ~/devel/projects/gh/saksonovdev
 cd ~/devel/projects/gh/saksonovdev
-git clone -b feat/termux-bootstrap https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.0 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh --start
 ```

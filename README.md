@@ -15,7 +15,7 @@ Manage a local whisper.cpp HTTP server independently of any keyboard. The watchd
 
 ```sh
 pkg install git
-git clone -b feat/termux-bootstrap https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.0 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh
 whisperctl start

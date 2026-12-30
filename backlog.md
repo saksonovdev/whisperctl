@@ -1,6 +1,6 @@
 # whisperctl · v0.2.0
 
-[OpenSpec](openspec/changes/bootstrap-termux/proposal.md) · [Сценарии приёмки](openspec/changes/bootstrap-termux/specs/bootstrap/spec.md)
+[OpenSpec](openspec/changes/archive/2026-12-30-bootstrap-termux/proposal.md) · [Сценарии приёмки](openspec/specs/bootstrap/spec.md)
 
 Статусы — в карточках Backlog.md. В Termux их можно редактировать как Markdown.
 
