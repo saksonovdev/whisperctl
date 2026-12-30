@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+# installed by whisperctl
+"""Release transport and one-generation transaction for whisperctl."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import urllib.request
+
+REPO = 'saksonovdev/whisperctl'
+NAMES = ('whisper-download', 'whisper-watchdog', 'whisper-update', 'whisperctl')
+MARK = b'# installed by whisperctl\n'
+ASSET = 'whisperctl.json'
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def semver(tag):
+    require(isinstance(tag, str) and re.fullmatch(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', tag), 'Expected vX.Y.Z')
+    return tuple(map(int, tag[1:].split('.')))
+
+
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=30) as f:
+        data = f.read(2_000_001)
+        require(f.url.startswith('https://') and len(data) <= 2_000_000, 'Invalid release response')
+        return data
+
+
+def release(tag):
+    if tag:
+        semver(tag)
+    route = 'tags/' + tag if tag else 'latest'
+    data = json.loads(fetch(f'https://api.github.com/repos/{REPO}/releases/{route}'))
+    name = data['tag_name']
+    semver(name)
+    require(not data['draft'] and not data['prerelease'] and (not tag or name == tag), 'Not the requested stable release')
+    assets = [a for a in data['assets'] if a['name'] == ASSET]
+    return name, assets[0].get('digest') if len(assets) == 1 else None
+
+
+def bundle(tag, digest):
+    require(digest and re.fullmatch('sha256:[a-f0-9]{64}', digest), 'No verified release asset; use documented legacy migration')
+    raw = fetch(f'https://github.com/{REPO}/releases/download/{tag}/{ASSET}')
+    require('sha256:' + hashlib.sha256(raw).hexdigest() == digest, 'Release SHA-256 mismatch')
+    data = json.loads(raw)
+    require(data['version'] == tag and set(data['files']) == set(NAMES), 'Invalid release manifest')
+    require(re.fullmatch('[a-f0-9]{40}', data['engine']), 'Invalid engine revision')
+    return data
+
+
+def source(directory, tag, engine):
+    return dict(version=tag, engine=engine, files={n: (directory / n).read_text() for n in NAMES})
+
+
+def scripts(data):
+    result = {}
+    for name in NAMES:
+        text = data['files'][name]
+        shell = name == 'whisper-watchdog'
+        if not shell:
+            compile(text, name, 'exec')
+        interp = shutil.which('sh') if shell else sys.executable
+        result[name] = f'#!{interp}\n'.encode() + MARK + text.split('\n', 1)[1].encode().removeprefix(MARK)
+    require(f"VERSION = '{data['version']}'".encode() in result['whisperctl'], 'Version mismatch')
+    require(f"ENGINE = '{data['engine']}'".encode() in result['whisperctl'], 'Engine pin mismatch')
+    return result
+
+
+def build(rev, temp):
+    src = temp / 'src'
+    def run(*cmd):
+        sp.run(cmd, check=True, timeout=1800)
+    run('git', 'init', '-q', str(src))
+    run('git', '-C', str(src), 'fetch', '--depth=1', 'https://github.com/ggml-org/whisper.cpp.git', rev)
+    run('git', '-C', str(src), 'checkout', '--detach', rev)
+    out = src / 'build'
+    run('cmake', '-S', str(src), '-B', str(out), '-DCMAKE_BUILD_TYPE=Release', '-DWHISPER_BUILD_SERVER=ON',
+        '-DWHISPER_BUILD_TESTS=OFF', '-DGGML_OPENMP=OFF', '-DBUILD_SHARED_LIBS=OFF')
+    run('cmake', '--build', str(out), '--target', 'whisper-server', '-j', str(int(os.getenv('JOBS', '4'))))
+    binary = out / 'bin/whisper-server'
+    run(str(binary), '--help')
+    return binary.read_bytes()
+
+
+def stage(path, content):
+    if content is None:
+        return None
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(content)
+            f.flush()
+            tmp.chmod(0o600 if path.name == 'engine-revision' else 0o755)
+            os.fsync(f.fileno())
+            return tmp
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+
+
+def durable_file(path, data):
+    with path.open('xb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def commit(path, tmp):
+    if tmp is None:
+        path.unlink(missing_ok=True)
+    else:
+        os.replace(tmp, path)
+
+
+def upgrade(ctx, argv):
+    parser = argparse.ArgumentParser(prog='whisperctl update')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--check', action='store_true')
+    mode.add_argument('--dry-run', action='store_true')
+    parser.add_argument('--version')
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument('--all', action='store_true')
+    which.add_argument('--engine', action='store_true')
+    parser.add_argument('--json', action='store_true')
+    op = argv[0]
+    if op != 'update':
+        require(len(argv) == 1, 'Unexpected options')
+    args = parser.parse_args(argv[1:])
+    home, state, server = ctx['home'], ctx['state'], ctx['server']
+    prefix = Path(os.environ['PREFIX'])
+    require(prefix.is_absolute(), 'Use an absolute PREFIX')
+    paths = {n: prefix / 'bin' / n for n in NAMES}
+    paths['engine'] = server
+    paths['revision'] = state / 'engine-revision'
+    current = ctx['VERSION']
+    root = Path(ctx['__file__']).resolve().parent
+    if op != 'migrate':
+        require(root == (prefix / 'bin').resolve(), 'Run the installed command, not the checkout')
+    data = None
+    if op == 'update':
+        tag, digest = release(args.version)
+        newer = semver(tag) > semver(current)
+        info = dict(installed=current, release=tag, newer=newer, asset=bool(digest),
+                    scope='engine' if args.engine else 'all' if args.all else 'manager')
+        if args.check or args.dry_run:
+            print(json.dumps(info) if args.json else ' '.join(f'{k}={v}' for k,v in info.items()))
+            return
+        require(not args.json, 'Use --json with --check or --dry-run')
+        if not newer and not args.version and not (args.engine or args.all):
+            print('No newer stable release')
+            return
+        require(semver(tag) >= semver(current), 'Downgrade refused; use rollback')
+        data = bundle(tag, digest)
+    elif op == 'migrate':
+        data = source(root, current, ctx['ENGINE'])
+    state.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock = ctx['acquire']('control.lock')
+    require(lock, 'Another command is in progress')
+    with lock:
+        apply_locked(ctx, op, args, data, paths, home, state, server, current)
+
+
+def managed(raw):
+    # All supported installers emit the marker immediately after the shebang.
+    first, _, rest = raw.partition(b'\n')
+    return first.startswith(b'#!') and rest.startswith(MARK)
+
+
+def read_snapshot(folder):
+    require(folder.is_dir() and not folder.is_symlink(), 'Not a managed backup directory')
+    entries = list(folder.iterdir())
+    require(all(not p.is_symlink() and p.is_file() for p in entries), 'Unexpected backup entry')
+    files = {p.name for p in entries}
+    require({'index.json', '.whisperctl-v1'} <= files, 'Unmanaged backup; move it aside')
+    encoded = (folder / 'index.json').read_bytes()
+    require((folder / '.whisperctl-v1').read_bytes() == hashlib.sha256(encoded).hexdigest().encode(),
+            'Invalid backup marker or index')
+    index = json.loads(encoded)
+    engine = {'engine', 'revision'}
+    require(isinstance(index, dict) and set(index) in (set(NAMES), engine, set(NAMES) | engine),
+            'Incomplete backup index')
+    require(files == {'index.json', '.whisperctl-v1'} | {k for k, v in index.items() if v is not None},
+            'Unexpected or missing backup files')
+    contents = {}
+    for key, digest in index.items():
+        if digest is None:
+            require(key in ('whisper-update', 'revision'), 'Missing required backup file')
+            contents[key] = None
+            continue
+        raw = (folder / key).read_bytes()
+        require(raw and hashlib.sha256(raw).hexdigest() == digest, 'Backup checksum mismatch')
+        if key in NAMES:
+            require(managed(raw), 'Unmanaged backup command')
+        contents[key] = raw
+    return contents
+
+
+def apply_locked(ctx, op, args, data, paths, home, state, server, current):
+    backup = state / 'previous-install'
+    require(not backup.is_symlink(), 'Invalid backup path')
+    for n, p in paths.items():
+        if n == 'engine':
+            continue
+        require(not p.is_symlink(), f'Refusing symlink: {p}')
+        if p.exists() and n != 'revision':
+            require(p.is_file() and managed(p.read_bytes()), f'Unmanaged file: {p}')
+    require(all(paths[n].is_file() for n in NAMES if n != 'whisper-update'), 'Missing legacy installation')
+    if op == 'migrate':
+        require(not paths['whisper-update'].exists(), 'Already migrated; use whisperctl update')
+    else:
+        # The release lookup may have raced a second process. Re-read under lock.
+        installed = re.findall(rb"^VERSION = '([^']+)'$", paths['whisperctl'].read_bytes(), re.M)
+        require(installed == [current.encode()], 'Concurrent update detected; retry with the installed command')
+    default_engine = home / 'whisper.cpp/build/bin/whisper-server'
+    prior = read_snapshot(backup) if backup.exists() else None
+    if op == 'rollback':
+        require(prior is not None, 'No previous installation')
+        changes = prior
+    else:
+        changes = {} if args.engine else scripts(data)
+        if args.all:
+            for name, file in ctx['models'].items():
+                if (ctx['model_dir'] / file).exists():
+                    require(ctx['verified'](name), f'Invalid weights: {name}')
+        if args.engine or (args.all and ctx['engine_revision']() != data['engine']):
+            require(server == default_engine and not server.is_symlink() and server.is_file(), 'Custom or missing engine; rebuild manually')
+            with tempfile.TemporaryDirectory() as t:
+                changes['engine'] = build(data['engine'], Path(t))
+            changes['revision'] = data['engine'].encode()
+    if 'engine' in changes:
+        require(server == default_engine and not server.is_symlink(), 'Custom engine cannot be replaced')
+    before = {n: paths[n].read_bytes() if paths[n].exists() else None for n in changes}
+    if before == changes:
+        print('Already up to date')
+        return
+    was_running = ctx['running']()
+    paused = state / 'paused'
+    was_paused = paused.exists()
+    if was_running:
+        require(not was_paused and ctx['healthy'](), 'Active service is not ready')
+
+    def restart():
+        if not was_running:
+            return
+        import time
+        paused.unlink(missing_ok=True)
+        worker = sp.Popen([sys.executable, str(paths['whisperctl']), 'watch'], start_new_session=True,
+                          stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        for _ in range(80):
+            time.sleep(0.25)
+            if worker.poll() is not None:
+                break
+            if ctx['running']() and ctx['healthy']():
+                return
+        if worker.poll() is None and not ctx['running']():
+            worker.terminate()
+            worker.wait(timeout=5)
+        raise ValueError('Startup failed')
+
+    # Allocate the new and recovery files on their destination filesystems before stop.
+    work = Path(tempfile.mkdtemp(dir=state, prefix='transaction-'))
+    pending, restore = {}, {}
+    retain = False
+    try:
+        snap = work / 'snapshot'
+        snap.mkdir()
+        index = {}
+        for n, raw in before.items():
+            if raw is not None:
+                durable_file(snap / n, raw)
+            index[n] = hashlib.sha256(raw).hexdigest() if raw is not None else None
+            pending[n] = stage(paths[n], changes[n])
+            restore[n] = stage(paths[n], raw)
+        encoded = json.dumps(index).encode()
+        durable_file(snap / 'index.json', encoded)
+        durable_file(snap / '.whisperctl-v1', hashlib.sha256(encoded).hexdigest().encode())
+        require(read_snapshot(snap) == before, 'Snapshot verification failed')
+        sync_dir(snap)
+        sync_dir(work)
+        sync_dir(state)
+        old = work / 'old'
+        applied = []
+        if was_running:
+            ctx['command'](ctx['selected']())
+        try:
+            if was_running:
+                ctx['stop']()
+            for n, tmp in pending.items():
+                commit(paths[n], tmp)
+                applied.append(n)
+            restart()
+            if prior is not None:
+                require(read_snapshot(backup) == prior, 'Previous backup changed')
+                backup.rename(old)
+            else:
+                require(not os.path.lexists(backup), 'Unexpected backup directory')
+            snap.rename(backup)
+            sync_dir(state)
+            sync_dir(work)
+        except (Exception, SystemExit, KeyboardInterrupt):
+            retain = True
+            try:
+                if was_running and ctx['running']():
+                    ctx['stop']()
+                for n in reversed(applied):
+                    commit(paths[n], restore[n])
+                if not snap.exists() and backup.exists():
+                    backup.rename(snap)
+                if old.exists() and not backup.exists():
+                    old.rename(backup)
+                restart()
+                sync_dir(state)
+                sync_dir(work)
+                retain = False
+            finally:
+                if retain:
+                    print(f'Automatic recovery incomplete. Recovery files retained at {work}', file=sys.stderr)
+            raise
+    finally:
+        if not retain:
+            for tmp in [*pending.values(), *restore.values()]:
+                if tmp is not None:
+                    tmp.unlink(missing_ok=True)
+            shutil.rmtree(work)
+    print('Restored previous installation' if op == 'rollback' else 'Updated successfully')

@@ -1,3 +1,11 @@
+# 0.2.1 · 2026-12-30
+
+- Add `version`, `status --json`, `update --check`, `update --dry-run` and verified GitHub release assets.
+- Support manager updates, pinned engine builds (`--engine`, `--all`) and one-generation `rollback`.
+- Stage replacements and recovery files before stopping the service. Keep configuration, models and the existing boot hook.
+- **From v0.1.0 or v0.2.0:** run `bash install.sh --upgrade` once from a trusted v0.2.1 checkout. Do not pipe the JSON asset into a shell.
+- Verified on a disposable Android emulator with both legacy versions. Multi-file updates are not power-loss atomic. Back up important data first.
+
 # 0.2.0 · 2026-12-30
 
 - Add `whisperctl doctor`, explicit `install.sh --start`, model selection and build preflight checks.

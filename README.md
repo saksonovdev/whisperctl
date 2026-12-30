@@ -15,7 +15,7 @@ Manage a local whisper.cpp HTTP server independently of any keyboard. The watchd
 
 ```sh
 pkg install git
-git clone --branch v0.2.0 --depth 1 https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.1 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh
 whisperctl start
@@ -44,3 +44,5 @@ Run `bash tests/smoke.sh` with an installed server and Small model; uses separat
 CI: `bash tests/integration.sh` uses a stub server. For installed models and a real build run `bash tests/integration.sh --real "$HOME"`. Both use an isolated home and temporary port.
 
 Use `whisperctl doctor` for diagnostics. Start and model changes verify SHA-256. Custom weights with different digests are not supported.
+
+[Update and rollback](docs/update.md)

@@ -11,7 +11,7 @@
 
 ```sh
 pkg install git
-git clone --branch v0.2.0 --depth 1 https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.1 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh
 whisperctl start
@@ -36,3 +36,5 @@ whisperctl status
 Адрес: `http://127.0.0.1:18765/v1/audio/transcriptions`. Сервер не требует ключа, к нему могут обращаться другие приложения на телефоне. Не запускайте два менеджера на одном порту.
 
 Для диагностики используйте `whisperctl doctor`. Запуск и смена модели требуют совпадения SHA-256. Внешние веса с другими контрольными суммами не поддерживаются.
+
+[Обновление и откат](docs/update.ru.md)

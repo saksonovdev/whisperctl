@@ -10,8 +10,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - run: python3 -m py_compile bin/whisperctl bin/whisper-download
       - run: bash tests/integration.sh
+      - run: bash tests/upgrade.sh
+      - run: python3 tests/update.py
+      - run: python3 scripts/package.py > "$RUNNER_TEMP/whisperctl.json"
       - run: python3 tests/redirect.py
       - run: python3 tests/publish.py
       - run: python3 tests/test_port_closed.py
@@ -32,4 +36,4 @@ jobs:
       - name: Read task cards with Backlog.md
         run: |
           node node_modules/.bin/backlog task list --plain | tee /tmp/tasks.txt
-          for n in {1..7}; do grep -qi "TASK-$n" /tmp/tasks.txt; done
+          for n in {1..15}; do grep -qi "TASK-$n" /tmp/tasks.txt; done
