@@ -115,3 +115,30 @@ with tempfile.TemporaryDirectory() as d:
             assert launched.call_count==2
         assert all(p.read_bytes()==b for p,b in before.items())
         print('PASS: stale version, preflight, disk errors, failed activation and automatic rollback')
+        backup = cli['state'] / 'previous-install'
+        def saved():
+            return {p.name:p.read_bytes() for p in backup.iterdir()}
+        prior = saved()
+        simulated['stop'].reset_mock()
+        with patch('os.fsync',side_effect=OSError(28,'Delayed write failure')):
+            try:
+                apply(simulated,['update'])
+            except OSError as exc:
+                assert exc.errno==28
+            else:
+                raise AssertionError('ignored snapshot fsync failure')
+        simulated['stop'].assert_not_called()
+        original = Path.rename
+        def fail_publish(src, dst):
+            if src.name == 'snapshot' and dst == backup:
+                raise OSError(28, 'backup publication failure')
+            return original(src, dst)
+        with patch.object(Path,'rename',fail_publish):
+            try:
+                apply(cli,['update'])
+            except OSError as exc:
+                assert exc.errno==28
+            else:
+                raise AssertionError('ignored backup publication failure')
+        assert saved()==prior and all(p.read_bytes()==b for p,b in before.items())
+        print('PASS: sync and publication failures preserve prior backup')

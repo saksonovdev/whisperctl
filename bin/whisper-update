@@ -107,6 +107,21 @@ def stage(path, content):
             raise
 
 
+def durable_file(path, data):
+    with path.open('xb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def commit(path, tmp):
     if tmp is None:
         path.unlink(missing_ok=True)
@@ -238,11 +253,14 @@ def apply_locked(ctx, op, args, data, paths, home, state, server, current):
         index = {}
         for n, raw in before.items():
             if raw is not None:
-                (snap / n).write_bytes(raw)
+                durable_file(snap / n, raw)
             index[n] = hashlib.sha256(raw).hexdigest() if raw is not None else None
             pending[n] = stage(paths[n], changes[n])
             restore[n] = stage(paths[n], raw)
-        (snap / 'index.json').write_text(json.dumps(index))
+        durable_file(snap / 'index.json', json.dumps(index).encode())
+        sync_dir(snap)
+        sync_dir(work)
+        sync_dir(state)
         old = work / 'old'
         applied = []
         if was_running:
@@ -257,6 +275,8 @@ def apply_locked(ctx, op, args, data, paths, home, state, server, current):
             if backup.exists():
                 backup.rename(old)
             snap.rename(backup)
+            sync_dir(state)
+            sync_dir(work)
         except (Exception, SystemExit, KeyboardInterrupt):
             retain = True
             try:
@@ -264,9 +284,13 @@ def apply_locked(ctx, op, args, data, paths, home, state, server, current):
                     ctx['stop']()
                 for n in reversed(applied):
                     commit(paths[n], restore[n])
+                if not snap.exists() and backup.exists():
+                    backup.rename(snap)
                 if old.exists() and not backup.exists():
                     old.rename(backup)
                 restart()
+                sync_dir(state)
+                sync_dir(work)
                 retain = False
             finally:
                 if retain:
