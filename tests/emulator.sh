@@ -20,6 +20,7 @@ termux() {
  adb shell -T "run-as com.termux /system/bin/env HOME=$home PREFIX=$prefix TMPDIR=$prefix/tmp LANG=C.UTF-8 PATH=$prefix/bin:/system/bin LD_PRELOAD=$prefix/lib/libtermux-exec.so $prefix/bin/bash -c '$1'"
 }
 git archive HEAD tests/port_closed.py bin install.sh uninstall.sh whisper.conf.example | termux 'cd "$HOME" && mkdir project && cd project && tar xf -'
+git archive v0.1.0 bin install.sh whisper.conf.example | termux 'cd "$HOME" && mkdir legacy && cd legacy && tar xf -'
 finish() {
  local rc=$?
  trap - EXIT
@@ -67,6 +68,23 @@ for ext in SSE42 AVX AVX2 BMI2 FMA F16C; do
 done
 base=http://127.0.0.1:18765
 bash install.sh --start --boot </dev/null
+whisperctl stop
+bash uninstall.sh
+# Use the freshly compiled engine and verified weights, never an old network installer.
+bash "$HOME/legacy/install.sh" --no-build --no-download --no-packages --boot
+whisperctl enable
+whisperctl health
+cp "$HOME/.config/whisperctl/whisper.conf" "$HOME/config.before"
+bash install.sh --upgrade
+whisperctl doctor
+whisperctl rollback
+whisperctl health
+test ! -e "$PREFIX/bin/whisper-update"
+bash install.sh --upgrade
+cmp "$HOME/config.before" "$HOME/.config/whisperctl/whisper.conf"
+whisperctl version --json
+whisperctl status --json | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(not (s["enabled"] and s["healthy"] and s["watchdog"]))'
+echo 'Verified: running v0.1.0 migration and rollback'
 whisperctl doctor
 sed -i 's/^WHISPER_THREADS=.*/WHISPER_THREADS=2/' "$HOME/.config/whisperctl/whisper.conf"
 test -x "$HOME/.termux/boot/90-whisperctl"

@@ -2,10 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${PREFIX:?Set PREFIX to the Termux prefix}"
+if [[ $# == 1 && $1 == --upgrade ]]; then exec python3 bin/whisperctl migrate; fi
 model=small; boot=no; build=yes; packages=yes; start=no; selection=0
 for opt in "$@"; do
  case $opt in
-  --help|-h) echo 'bash install.sh [--start] [--boot] [--small|--turbo] [--no-packages] [--no-download] [--no-build]'; exit 0;;
+  --help|-h) echo 'bash install.sh --upgrade OR bash install.sh [--start] [--boot] [--small|--turbo] [--no-packages] [--no-download] [--no-build]'; exit 0;;
   --start) start=yes;; --small) model=small; selection=$((selection+1));;
   --boot) boot=yes;; --no-build) build=no;; --no-packages) packages=no;;
   --no-download) model=; selection=$((selection+1));; --turbo) model=turbo; selection=$((selection+1));;
@@ -46,10 +47,10 @@ fi
 bin=$PREFIX/bin; cfg=$HOME/.config/whisperctl; hook=$HOME/.termux/boot/90-whisperctl
 mkdir -p "$bin" "$cfg"
 check(){ if [[ -L $1 ]]; then echo "Refusing symlink: $1" >&2; exit 1; fi; if [[ -e $1 ]]; then grep -qxF '# installed by whisperctl' "$1" || { echo "Refusing to overwrite $1" >&2; exit 1; }; fi; }
-for f in bin/whisper{ctl,-watchdog,-download}; do check "$PREFIX/$f"; done
+for f in bin/whisper{ctl,-watchdog,-download,-update}; do check "$PREFIX/$f"; done
 if [[ $boot = yes ]]; then check "$hook"; fi
 if [[ ! -e $cfg/whisper.conf ]]; then cp whisper.conf.example "$cfg/whisper.conf"; fi
-for f in bin/whisper{ctl,-watchdog,-download}; do
+for f in bin/whisper{ctl,-watchdog,-download,-update}; do
  interp=$py; if [[ $f = bin/whisper-watchdog ]]; then interp=$shell; fi
  tmp=$(mktemp "$bin/.whisper.XXXXXX")
  { printf '#!%s\n# installed by whisperctl\n' "$interp"; tail -n +2 "$f"; } > "$tmp"
