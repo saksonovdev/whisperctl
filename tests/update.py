@@ -40,6 +40,78 @@ with tempfile.TemporaryDirectory() as d:
         assert before == snapshot()
         apply(cli,['update','--version',v])
         assert runpy.run_path(str(root/'whisperctl'))['VERSION'] == v
-        apply(cli,['rollback'])
+        try:
+            apply(cli,['update'])
+        except ValueError as exc:
+            assert 'Concurrent' in str(exc)
+        else:
+            raise AssertionError('stale manager accepted')
+        actual = runpy.run_path(str(root / 'whisperctl'))
+        apply(actual,['rollback'])
         assert all(p.read_bytes()==b for p,b in before.items())
         print('PASS: offline release preview, corrupt asset, update and rollback')
+
+        from unittest.mock import Mock
+        simulated = dict(cli, running=lambda:True, healthy=lambda:True, stop=Mock())
+        try:
+            apply(simulated,['update'])
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError('missing engine was accepted')
+        simulated['stop'].assert_not_called()
+        engine = cli['server']
+        engine.parent.mkdir(parents=True, exist_ok=True)
+        engine.write_text('fixture')
+        engine.chmod(0o700)
+        weights = cli['model_dir'] / cli['models']['small']
+        weights.parent.mkdir(parents=True, exist_ok=True)
+        weights.write_bytes(b'broken')
+        try:
+            apply(simulated,['update'])
+        except SystemExit as exc:
+            assert 'verification failed' in str(exc)
+        else:
+            raise AssertionError('corrupt model accepted')
+        simulated['stop'].assert_not_called()
+        with cli['acquire']('control.lock'):
+            try:
+                apply(cli,['update'])
+            except ValueError as exc:
+                assert 'in progress' in str(exc)
+            else:
+                raise AssertionError('overlapping update admitted')
+        simulated['command'] = lambda name: None
+        with patch.dict(apply.__globals__, stage=Mock(side_effect=OSError(28,'No space'))):
+            try:
+                apply(simulated,['update'])
+            except OSError as exc:
+                assert exc.errno==28
+            else:
+                raise AssertionError('expected failed staging')
+        simulated['stop'].assert_not_called()
+        real_replace = os.replace
+        def fail_second(src, dst):
+            if dst.name == 'whisper-watchdog':
+                raise OSError(28,'No space')
+            real_replace(src, dst)
+        with patch('os.replace', side_effect=fail_second):
+            try:
+                apply(cli,['update'])
+            except OSError as exc:
+                assert exc.errno==28
+            else:
+                raise AssertionError('expected replacement failure')
+        assert all(p.read_bytes()==b for p,b in before.items())
+        failed = Mock(); failed.poll.return_value=1
+        ready = Mock(); ready.poll.return_value=None
+        with patch('subprocess.Popen',side_effect=[failed,ready]) as launched:
+            try:
+                apply(simulated,['update'])
+            except ValueError as exc:
+                assert 'Startup failed' in str(exc)
+            else:
+                raise AssertionError('expected startup failure')
+            assert launched.call_count==2
+        assert all(p.read_bytes()==b for p,b in before.items())
+        print('PASS: stale version, preflight, disk errors, failed activation and automatic rollback')

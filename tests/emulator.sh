@@ -21,6 +21,7 @@ termux() {
 }
 git archive HEAD tests/port_closed.py bin install.sh uninstall.sh whisper.conf.example | termux 'cd "$HOME" && mkdir project && cd project && tar xf -'
 git archive v0.1.0 bin install.sh whisper.conf.example | termux 'cd "$HOME" && mkdir legacy && cd legacy && tar xf -'
+git archive v0.2.0 bin install.sh whisper.conf.example | termux 'cd "$HOME" && mkdir legacy2 && cd legacy2 && tar xf -'
 finish() {
  local rc=$?
  trap - EXIT
@@ -33,7 +34,7 @@ finish() {
 set -eu
 test -x "$PREFIX/bin/whisperctl"
 bash uninstall.sh </dev/null
-for f in "$PREFIX"/bin/whisper{ctl,-download,-watchdog} "$HOME/.termux/boot/90-whisperctl"; do
+for f in "$PREFIX"/bin/whisper{ctl,-download,-watchdog,-update} "$HOME/.termux/boot/90-whisperctl"; do
  test ! -e "$f"
 done
 python3 tests/port_closed.py
@@ -85,6 +86,18 @@ cmp "$HOME/config.before" "$HOME/.config/whisperctl/whisper.conf"
 whisperctl version --json
 whisperctl status --json | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(not (s["enabled"] and s["healthy"] and s["watchdog"]))'
 echo 'Verified: running v0.1.0 migration and rollback'
+bash uninstall.sh
+bash "$HOME/legacy2/install.sh" --no-build --no-download --no-packages --boot
+whisperctl enable
+whisperctl health
+bash install.sh --upgrade
+whisperctl doctor
+whisperctl rollback
+whisperctl health
+test ! -e "$PREFIX/bin/whisper-update"
+bash install.sh --upgrade
+cmp "$HOME/config.before" "$HOME/.config/whisperctl/whisper.conf"
+echo 'Verified: running v0.2.0 migration and rollback'
 whisperctl doctor
 sed -i 's/^WHISPER_THREADS=.*/WHISPER_THREADS=2/' "$HOME/.config/whisperctl/whisper.conf"
 test -x "$HOME/.termux/boot/90-whisperctl"

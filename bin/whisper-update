@@ -91,20 +91,27 @@ def build(rev, temp):
     return binary.read_bytes()
 
 
-def replace(path, content):
+def stage(path, content):
     if content is None:
-        path.unlink(missing_ok=True)
-        return
+        return None
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         tmp = Path(f.name)
         try:
             f.write(content)
             f.flush()
-            os.fsync(f.fileno())
             tmp.chmod(0o600 if path.name == 'engine-revision' else 0o755)
-            os.replace(tmp, path)
-        finally:
+            os.fsync(f.fileno())
+            return tmp
+        except BaseException:
             tmp.unlink(missing_ok=True)
+            raise
+
+
+def commit(path, tmp):
+    if tmp is None:
+        path.unlink(missing_ok=True)
+    else:
+        os.replace(tmp, path)
 
 
 def upgrade(ctx, argv):
@@ -151,6 +158,11 @@ def upgrade(ctx, argv):
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock = ctx['acquire']('control.lock')
     require(lock, 'Another command is in progress')
+    with lock:
+        apply_locked(ctx, op, args, data, paths, home, state, server, current)
+
+
+def apply_locked(ctx, op, args, data, paths, home, state, server, current):
     backup = state / 'previous-install'
     require(not backup.is_symlink(), 'Invalid backup path')
     for n, p in paths.items():
@@ -162,6 +174,10 @@ def upgrade(ctx, argv):
     require(all(paths[n].is_file() for n in NAMES if n != 'whisper-update'), 'Missing legacy installation')
     if op == 'migrate':
         require(not paths['whisper-update'].exists(), 'Already migrated; use whisperctl update')
+    else:
+        # The release lookup may have raced a second process. Re-read under lock.
+        installed = re.findall(rb"^VERSION = '([^']+)'$", paths['whisperctl'].read_bytes(), re.M)
+        require(installed == [current.encode()], 'Concurrent update detected; retry with the installed command')
     default_engine = home / 'whisper.cpp/build/bin/whisper-server'
     if op == 'rollback':
         index = json.loads((backup / 'index.json').read_text())
@@ -193,39 +209,73 @@ def upgrade(ctx, argv):
     was_paused = paused.exists()
     if was_running:
         require(not was_paused and ctx['healthy'](), 'Active service is not ready')
-    def switch(files):
-        for name, raw in files.items():
-            replace(paths[name], raw)
-        if was_running:
-            paused.unlink(missing_ok=True)
-            sp.Popen([sys.executable, str(paths['whisperctl']), 'watch'], start_new_session=True,
-                     stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-            import time
-            for _ in range(80):
-                time.sleep(0.25)
-                if ctx['running']() and ctx['healthy']():
-                    return
-            raise ValueError('Startup failed')
-    with tempfile.TemporaryDirectory(dir=state) as t:
-        snap = Path(t) / 'snapshot'
+
+    def restart():
+        if not was_running:
+            return
+        import time
+        paused.unlink(missing_ok=True)
+        worker = sp.Popen([sys.executable, str(paths['whisperctl']), 'watch'], start_new_session=True,
+                          stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        for _ in range(80):
+            time.sleep(0.25)
+            if worker.poll() is not None:
+                break
+            if ctx['running']() and ctx['healthy']():
+                return
+        if worker.poll() is None and not ctx['running']():
+            worker.terminate()
+            worker.wait(timeout=5)
+        raise ValueError('Startup failed')
+
+    # Allocate the new and recovery files on their destination filesystems before stop.
+    work = Path(tempfile.mkdtemp(dir=state, prefix='transaction-'))
+    pending, restore = {}, {}
+    retain = False
+    try:
+        snap = work / 'snapshot'
         snap.mkdir()
         index = {}
-        for name, raw in before.items():
+        for n, raw in before.items():
             if raw is not None:
-                (snap / name).write_bytes(raw)
-            index[name] = hashlib.sha256(raw).hexdigest() if raw is not None else None
+                (snap / n).write_bytes(raw)
+            index[n] = hashlib.sha256(raw).hexdigest() if raw is not None else None
+            pending[n] = stage(paths[n], changes[n])
+            restore[n] = stage(paths[n], raw)
         (snap / 'index.json').write_text(json.dumps(index))
+        old = work / 'old'
+        applied = []
+        if was_running:
+            ctx['command'](ctx['selected']())
         try:
             if was_running:
                 ctx['stop']()
-            switch(changes)
-            old = Path(t) / 'old'
+            for n, tmp in pending.items():
+                commit(paths[n], tmp)
+                applied.append(n)
+            restart()
             if backup.exists():
                 backup.rename(old)
             snap.rename(backup)
         except (Exception, SystemExit, KeyboardInterrupt):
-            if was_running:
-                ctx['stop']()
-            switch(before)
+            retain = True
+            try:
+                if was_running and ctx['running']():
+                    ctx['stop']()
+                for n in reversed(applied):
+                    commit(paths[n], restore[n])
+                if old.exists() and not backup.exists():
+                    old.rename(backup)
+                restart()
+                retain = False
+            finally:
+                if retain:
+                    print(f'Automatic recovery incomplete. Recovery files retained at {work}', file=sys.stderr)
             raise
+    finally:
+        if not retain:
+            for tmp in [*pending.values(), *restore.values()]:
+                if tmp is not None:
+                    tmp.unlink(missing_ok=True)
+            shutil.rmtree(work)
     print('Restored previous installation' if op == 'rollback' else 'Updated successfully')
