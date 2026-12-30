@@ -1,0 +1,5 @@
+schema: spec-driven
+context: |
+  Always spell whisperctl in lowercase. Target stock Termux without root.
+  Keep development tools out of the runtime. Bind only to loopback.
+  Do not mutate an existing service, models or user configuration in tests.

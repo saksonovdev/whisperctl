@@ -1,0 +1,1 @@
+{"name":"whisperctl-dev","private":true,"scripts":{"spec":"node node_modules/.bin/openspec validate --all --strict"},"devDependencies":{"@fission-ai/openspec":"2.5.0","backlog.md":"2.1.1"}}

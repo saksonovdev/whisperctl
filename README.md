@@ -1,5 +1,10 @@
 # whisperctl
 
+Automatic model installation in Termux requires Android 11+ (API 30) or hard-link support. Existing models can still be verified without either.
+
+[Fresh Termux guide](docs/termux.md) · [Roadmap](backlog.md)
+
+
 [Русский](README.ru.md) · MIT · Android / Termux · Python 3.10+ standard library
 
 Manage a local whisper.cpp HTTP server independently of any keyboard. The watchdog restarts its own child after an exit, backing off from 2 to 60 seconds. It does not restart hung processes or survive a system-wide Termux stop by itself.
@@ -10,7 +15,7 @@ Manage a local whisper.cpp HTTP server independently of any keyboard. The watchd
 
 ```sh
 pkg install git
-git clone https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.0 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh
 whisperctl start
@@ -37,3 +42,5 @@ POST multipart `file` to `http://127.0.0.1:18765/v1/audio/transcriptions`. Prefe
 Run `bash tests/smoke.sh` with an installed server and Small model; uses separate state and port 28765.
 
 CI: `bash tests/integration.sh` uses a stub server. For installed models and a real build run `bash tests/integration.sh --real "$HOME"`. Both use an isolated home and temporary port.
+
+Use `whisperctl doctor` for diagnostics. Start and model changes verify SHA-256. Custom weights with different digests are not supported.

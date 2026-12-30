@@ -23,11 +23,17 @@ if config.is_file():
                                    'WHISPER_SERVER', 'WHISPER_STATE', 'WHISPER_MODELS'}:
             sys.exit(f'Invalid configuration key: {key}')
         os.environ.setdefault(key, os.path.expanduser(value.strip()))
+model_dir = Path(os.getenv('WHISPER_MODELS', home / '.cache/whisper-models')).expanduser().absolute()
+os.environ['WHISPER_MODELS'] = str(model_dir)
 state = Path(os.getenv('WHISPER_STATE', home / '.whisper-watchdog'))
-state.mkdir(mode=0o700, parents=True, exist_ok=True)
+
 models = {'small': 'ggml-small-q5_1.bin', 'turbo': 'ggml-large-v3-turbo-q5_0.bin'}
-port = int(os.getenv('WHISPER_PORT', '18765'))
-if not 1 <= port <= 65535 or not 1 <= int(os.getenv('WHISPER_THREADS', '6')) <= 256:
+try:
+    port = int(os.getenv('WHISPER_PORT', '18765'))
+    threads = int(os.getenv('WHISPER_THREADS', '6'))
+except ValueError:
+    sys.exit('Port and threads must be integers')
+if not 1 <= port <= 65535 or not 1 <= threads <= 256:
     sys.exit('Invalid port or threads')
 server = Path(os.getenv('WHISPER_SERVER', home / 'whisper.cpp/build/bin/whisper-server'))
 logs = state / 'events.log'
@@ -45,21 +51,36 @@ def selected():
     return file.read_text().strip() if file.exists() else 'small'
 
 
+def verified(name):
+    loader = Path(__file__).resolve().with_name('whisper-download')
+    return name in models and loader.is_file() and subprocess.call(
+        [sys.executable, str(loader), '--verify', name], stdout=subprocess.DEVNULL) == 0
+
+
 def command(name):
-    model = Path(os.getenv('WHISPER_MODELS', home / '.cache/whisper-models')) / models[name]
+    if name not in models:
+        sys.exit('Unknown model; select small or turbo')
+    model = model_dir / models[name]
     if not server.is_file() or not os.access(server, os.X_OK) or not model.is_file():
         raise SystemExit(f'Check executable {server} and model {model}')
+    if not verified(name):
+        sys.exit('Model verification failed; refusing to run')
     return [str(server), '--host', '127.0.0.1', '--port', str(port),
             '--inference-path', '/v1/audio/transcriptions', '-m', str(model),
             '-l', os.getenv('WHISPER_LANG', 'ru'), '-t', os.getenv('WHISPER_THREADS', '6')]
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def healthy():
     try:
-        client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
         with client.open(f'http://127.0.0.1:{port}/health', timeout=2) as response:
             return json.loads(response.read(4096)).get('status') == 'ok'
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, TypeError):
         return False
 
 
@@ -145,13 +166,47 @@ def start():
     raise SystemExit('Startup not confirmed; inspect whisperctl logs')
 
 
+def doctor():
+    import platform
+    import shutil
+    print(f'{platform.system()} {platform.machine()} | Python {platform.python_version()} | port {port}')
+    print(f'Free space in HOME: {shutil.disk_usage(home).free // (1024 ** 2)} MiB')
+    name = selected()
+    model_ok = verified(name)
+    # Probe only an existing lock file, never create directories during diagnosis.
+    active = False
+    try:
+        with (state / 'supervisor.lock').open('rb') as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        active = True
+    except FileNotFoundError:
+        pass
+    checks = [
+        (server.is_file() and os.access(server, os.X_OK), 'server executable', 'check WHISPER_SERVER or rerun install.sh'),
+        (model_ok, 'model checksum', 'check model selection and model directory'),
+        (active, 'supervisor', 'run whisperctl start'),
+        (healthy(), 'loopback /health', 'check whisperctl logs and WHISPER_PORT'),
+    ]
+    for passed, label, remedy in checks:
+        print('OK  ' + label if passed else 'FAIL ' + label + ': ' + remedy)
+    hook = home / '.termux/boot/90-whisperctl'
+    print('Boot hook (optional):', 'executable' if os.access(hook, os.X_OK) else 'absent')
+    return 0 if all(ok for ok, _, _ in checks) else 1
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('action', nargs='?', default='status', choices=
-                        'start stop restart status health logs model models download enable disable auto watch'.split())
+                        'start stop restart status doctor health logs model models download enable disable auto watch'.split())
     parser.add_argument('name', nargs='?', choices=models)
     args = parser.parse_args()
     op = args.action
+    if args.name and op not in ('download', 'model'):
+        parser.error('unexpected model argument')
+    if op == "doctor":
+        sys.exit(doctor())
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
     if op == 'download':
         if not args.name:
             parser.error('specify small or turbo')
@@ -170,7 +225,7 @@ def main():
     enabled = state / 'enabled'
     if op == 'disable':
         enabled.unlink(missing_ok=True)
-    if op == 'enable':
+    if op == 'restart':
         command(selected())
     if op == 'auto' and (not enabled.exists() or (state / 'paused').exists()):
         return

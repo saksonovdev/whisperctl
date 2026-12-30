@@ -16,6 +16,8 @@ else
  cat >> "$mock" <<'PY'
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+assert Path(sys.argv[sys.argv.index('-m') + 1]).is_file()
 class Health(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
@@ -32,8 +34,26 @@ port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); pr
 sed -i "s/18765/$port/" "$HOME/.config/whisperctl/whisper.conf"
 if [[ ${1:-} == --real ]]; then
  whisperctl download small; whisperctl download turbo
-elif whisperctl download small; then exit 1; fi
+else
+ if whisperctl download small || whisperctl start || whisperctl doctor; then exit 1; fi
+ if whisperctl doctor turbo || bash install.sh --no-download --small --no-packages --no-build; then exit 1; fi
+ # Only the disposable installed test copy trusts synthetic fixture bytes.
+ python3 - "$PREFIX/bin/whisper-download" <<'PYFIX'
+import hashlib,re,sys
+from pathlib import Path
+p=Path(sys.argv[1]); data=p.read_text()
+for model in Path.home().glob('.cache/whisper-models/*.bin'):
+    model.write_bytes(model.name.encode())
+    data=re.sub(re.escape(model.name)+"', '[a-f0-9]{64}", model.name+"', '"+hashlib.sha256(model.read_bytes()).hexdigest(),data)
+p.write_text(data)
+PYFIX
+fi
+export WHISPER_MODELS='~/.cache/whisper-models'
+whisperctl start
+if bash install.sh --no-packages --no-build --start; then exit 1; fi
+whisperctl health
 whisperctl enable
+whisperctl doctor
 whisperctl health
 whisperctl model turbo
 whisperctl health

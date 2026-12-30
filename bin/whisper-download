@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+import ctypes
+import errno
+import fcntl
 import hashlib
 import os
 from pathlib import Path
@@ -12,6 +15,23 @@ models = {
 }
 
 
+def publish(part, target):
+    # Android can forbid hard links. Both files live on the same filesystem.
+    # Do not fall back to a check followed by a replacing rename.
+    rename = getattr(ctypes.CDLL(None, use_errno=True), 'renameat2', None)
+    if rename is None:
+        if hasattr(os, 'link'):
+            os.link(part, target)
+            return
+        raise OSError(errno.ENOTSUP, 'Atomic no-replace publication unavailable')
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    at_fdcwd, noreplace = -100, 1  # Linux AT_FDCWD and RENAME_NOREPLACE
+    if rename(at_fdcwd, os.fsencode(part), at_fdcwd, os.fsencode(target), noreplace) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), str(target))
+
+
 def digest(file):
     h = hashlib.sha256()
     with file.open('rb') as stream:
@@ -20,22 +40,42 @@ def digest(file):
     return h.hexdigest()
 
 
+verify_only = sys.argv[1:2] == ['--verify']
+if verify_only:
+    del sys.argv[1]
 if len(sys.argv) != 2 or sys.argv[1] not in models:
     sys.exit('Usage: whisperctl download small|turbo')
 name, expected = models[sys.argv[1]]
 directory = Path(os.getenv('WHISPER_MODELS', '~/.cache/whisper-models')).expanduser()
-directory.mkdir(parents=True, exist_ok=True)
+if not verify_only:
+    directory.mkdir(parents=True, exist_ok=True)
 target = directory / name
-if target.exists():
+if verify_only or target.exists():
+    if not target.is_file():
+        sys.exit(f'Missing model: run whisperctl download {sys.argv[1]}')
     if digest(target) != expected:
         sys.exit(f'Checksum mismatch: move {target} aside before retrying')
 else:
-    with tempfile.TemporaryDirectory(dir=directory) as tmp:
-        part = Path(tmp) / name
-        subprocess.run(['curl', '-fL', '--proto', '=https', '--proto-redir', '=https',
-                        '--retry', '3', '-o', str(part),
-                        'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/' + name], check=True)
-        if digest(part) != expected:
-            sys.exit('SHA-256 mismatch; model not installed')
-        os.link(part, target)
+    if not hasattr(ctypes.CDLL(None), 'renameat2') and not hasattr(os, 'link'):
+        sys.exit('Atomic model install requires Android 11+ or hard links; no download started')
+    # Serialize cooperating publishers; the kernel also excludes external writers.
+    with (directory / (name + '.lock')).open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.path.lexists(target):
+            if not target.is_file() or digest(target) != expected:
+                sys.exit('Target already exists with unexpected contents')
+        else:
+            with tempfile.TemporaryDirectory(dir=directory) as tmp:
+                part = Path(tmp) / name
+                subprocess.run(['curl', '-fL', '--proto', '=https', '--proto-redir', '=https',
+                                '--connect-timeout', '30', '--max-time', '1800', '--retry', '3',
+                                '-o', str(part), 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/' + name], check=True)
+                if digest(part) != expected:
+                    sys.exit('SHA-256 mismatch; model not installed')
+                try:
+                    publish(part, target)
+                except FileExistsError:
+                    sys.exit('Target appeared during download; retry to verify')
+                except OSError as exc:
+                    sys.exit(f'Cannot safely publish model: {exc}')
 print('SHA-256 OK:', target)
