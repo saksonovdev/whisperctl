@@ -1,6 +1,6 @@
 # whisperctl · v0.2.1
 
-[OpenSpec](openspec/changes/safe-updates/proposal.md)
+[OpenSpec](openspec/changes/archive/2026-12-30-safe-updates/proposal.md)
 
 - [TASK-8 · Версии компонентов](backlog/tasks/task-8%20-%20update.md)
 - [TASK-9 · Проверка GitHub Releases](backlog/tasks/task-9%20-%20update.md)

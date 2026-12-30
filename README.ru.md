@@ -11,7 +11,7 @@
 
 ```sh
 pkg install git
-git clone --branch v0.2.0 --depth 1 https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.1 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh
 whisperctl start
@@ -37,4 +37,4 @@ whisperctl status
 
 Для диагностики используйте `whisperctl doctor`. Запуск и смена модели требуют совпадения SHA-256. Внешние веса с другими контрольными суммами не поддерживаются.
 
-[Обновление и откат (предварительная версия)](docs/update.ru.md)
+[Обновление и откат](docs/update.ru.md)

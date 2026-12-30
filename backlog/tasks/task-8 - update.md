@@ -1,7 +1,7 @@
 ---
 id: TASK-8
 title: "Версии компонентов"
-status: In Progress
+status: Done
 assignee: []
 created_date: '2026-12-30 15:55'
 labels: [v0.2.1]

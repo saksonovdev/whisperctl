@@ -1,4 +1,4 @@
-# Updating whisperctl (v0.2.1 preview)
+# Updating whisperctl (v0.2.1)
 
 Old versions lack the update command. From a trusted new release checkout run `bash install.sh --upgrade` once. Back up your data and expect a brief interruption if running. The boot hook remains unchanged. This is not a clean installation.
 
