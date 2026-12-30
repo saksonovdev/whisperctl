@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import runpy
 import time
 import urllib.request
 
@@ -215,7 +214,15 @@ def engine_revision():
 def main():
     if sys.argv[1:2] in (['update'], ['rollback'], ['migrate']):
         try:
-            return runpy.run_path(str(Path(__file__).resolve().with_name('whisper-update')))['upgrade'](globals(), sys.argv[1:])
+            helper = Path(__file__).resolve().with_name('whisper-update')
+            if helper.is_symlink() or not helper.is_file():
+                sys.exit('Missing or unsafe update helper')
+            raw = helper.read_bytes()
+            if not raw.startswith(b'#!') or not raw.partition(b'\n')[2].startswith(b'# installed by whisperctl\n'):
+                sys.exit('Unmanaged update helper')
+            module = {'__name__': 'whisper_update', '__file__': str(helper)}
+            exec(compile(raw, str(helper), 'exec'), module)
+            return module['upgrade'](globals(), sys.argv[1:])
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
             sys.exit(f'Update failed: {err}')
     parser = argparse.ArgumentParser(epilog='Also: update [--check | --dry-run] [--version vX.Y.Z] [--all | --engine], rollback')

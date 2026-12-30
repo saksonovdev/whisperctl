@@ -46,14 +46,24 @@ if [[ $build = yes && ! -x ${WHISPER_SERVER:-$HOME/whisper.cpp/build/bin/whisper
 fi
 bin=$PREFIX/bin; cfg=$HOME/.config/whisperctl; hook=$HOME/.termux/boot/90-whisperctl
 mkdir -p "$bin" "$cfg"
-check(){ if [[ -L $1 ]]; then echo "Refusing symlink: $1" >&2; exit 1; fi; if [[ -e $1 ]]; then grep -qxF '# installed by whisperctl' "$1" || { echo "Refusing to overwrite $1" >&2; exit 1; }; fi; }
+owned(){
+ local first second
+ [[ -f $1 && ! -L $1 ]] || return 1
+ { IFS= read -r first && IFS= read -r second; } < "$1" || return 1
+ [[ $first == '#!'* && $second == '# installed by whisperctl' ]]
+}
+check(){
+ if [[ -e $1 || -L $1 ]]; then
+  owned "$1" || { echo "Refusing to overwrite $1" >&2; exit 1; }
+ fi
+}
 for f in bin/whisper{ctl,-watchdog,-download,-update}; do check "$PREFIX/$f"; done
 if [[ $boot = yes ]]; then check "$hook"; fi
 if [[ ! -e $cfg/whisper.conf ]]; then cp whisper.conf.example "$cfg/whisper.conf"; fi
 for f in bin/whisper{ctl,-watchdog,-download,-update}; do
  interp=$py; if [[ $f = bin/whisper-watchdog ]]; then interp=$shell; fi
  tmp=$(mktemp "$bin/.whisper.XXXXXX")
- { printf '#!%s\n# installed by whisperctl\n' "$interp"; tail -n +2 "$f"; } > "$tmp"
+ { printf '#!%s\n# installed by whisperctl\n' "$interp"; if [[ $f = bin/whisper-update ]]; then tail -n +3 "$f"; else tail -n +2 "$f"; fi; } > "$tmp"
  chmod 755 "$tmp"; mv "$tmp" "$PREFIX/$f"
 done
 if [[ -n $model ]]; then "$bin/whisperctl" download "$model"; fi

@@ -228,3 +228,15 @@ with tempfile.TemporaryDirectory() as d:
             raise AssertionError('unmanaged backup accepted')
         assert unchanged == snapshot()
         print('PASS: partial index, unrelated files and unmanaged backup retained')
+    helper = root / 'whisper-update'
+    original_helper = helper.read_bytes()
+    for wrong in ('## installed by whisperctl', '# other\n# installed by whisperctl'):
+        foreign = ('#!/usr/bin/env python3\n' + wrong + '\nraise SystemExit(73)\n').encode()
+        helper.write_bytes(foreign)
+        result = subprocess.run([sys.executable, str(root/'whisperctl'), 'update', '--check'],capture_output=True)
+        assert result.returncode == 1 and b'Unmanaged update helper' in result.stderr
+        result = subprocess.run(['bash','install.sh','--no-packages','--no-build','--no-download'],capture_output=True)
+        assert result.returncode != 0 and helper.read_bytes() == foreign
+    subprocess.run(['bash','uninstall.sh'],check=True)
+    assert helper.read_bytes() == foreign
+    print('PASS: never execute, overwrite or uninstall a foreign update helper')

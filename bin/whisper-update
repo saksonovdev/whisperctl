@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# installed by whisperctl
 """Release transport and one-generation transaction for whisperctl."""
 import argparse
 import hashlib
@@ -69,7 +70,7 @@ def scripts(data):
         if not shell:
             compile(text, name, 'exec')
         interp = shutil.which('sh') if shell else sys.executable
-        result[name] = f'#!{interp}\n'.encode() + MARK + text.split('\n', 1)[1].encode()
+        result[name] = f'#!{interp}\n'.encode() + MARK + text.split('\n', 1)[1].encode().removeprefix(MARK)
     require(f"VERSION = '{data['version']}'".encode() in result['whisperctl'], 'Version mismatch')
     require(f"ENGINE = '{data['engine']}'".encode() in result['whisperctl'], 'Engine pin mismatch')
     return result
