@@ -1,3 +1,10 @@
+# 0.2.2 · 2027-01-01
+
+- Refresh the English and Russian guides and link them from the release.
+- Verify rollback checks with plain `whisperctl status` on v0.1.0 and v0.2.0; `--json` and `doctor` depend on the restored version.
+- Extend offline migration checks to compare the service state before and after rollback.
+- No runtime behavior other than the version string changed.
+
 # 0.2.1 · 2026-12-30
 
 - Add `version`, `status --json`, `update --check`, `update --dry-run` and verified GitHub release assets.

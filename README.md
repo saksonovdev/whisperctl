@@ -1,6 +1,6 @@
 # whisperctl
 
-[Русский](README.ru.md) · [v0.2.1](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.1) · [Issues](https://github.com/saksonovdev/whisperctl/issues) · [Contributor notes](AGENTS.md)
+[Русский](README.ru.md) · [v0.2.2](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.2) · [Issues](https://github.com/saksonovdev/whisperctl/issues) · [Contributor notes](AGENTS.md)
 
 Manage a local whisper.cpp HTTP server independently of any keyboard. The watchdog restarts its own child after an exit, backing off from 2 to 60 seconds. It does not restart hung processes or survive a system-wide Termux stop by itself.
 
@@ -19,7 +19,7 @@ Start in Termux's private `$HOME`. Allow several GB of storage and internet acce
 
 ```sh
 pkg update && pkg install git
-git clone --branch v0.2.1 --depth 1 https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.2 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh --start
 whisperctl status

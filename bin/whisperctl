@@ -10,7 +10,7 @@ import sys
 import time
 import urllib.request
 
-VERSION = 'v0.2.1'
+VERSION = 'v0.2.2'
 ENGINE = 'c331e9ca30b539cb5104150cabd654b6d6cd011c'
 
 os.umask(0o077)

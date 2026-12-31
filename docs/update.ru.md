@@ -1,6 +1,6 @@
-# Обновление whisperctl (v0.2.1)
+# Обновление whisperctl (v0.2.2)
 
-[English](update.md) · [Чистая установка](termux.ru.md) · [Выпуск v0.2.1](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.1)
+[English](update.md) · [Чистая установка](termux.ru.md) · [Выпуск v0.2.2](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.2)
 
 ## Первый переход с v0.1.0 или v0.2.0
 
@@ -8,14 +8,14 @@
 
 ```sh
 cd "$HOME"
-git clone --branch v0.2.1 --depth 1 https://github.com/saksonovdev/whisperctl.git whisperctl-v0.2.1
-cd whisperctl-v0.2.1
+git clone --branch v0.2.2 --depth 1 https://github.com/saksonovdev/whisperctl.git whisperctl-v0.2.2
+cd whisperctl-v0.2.2
 bash install.sh --upgrade
 whisperctl version --json
 whisperctl status --json
 ```
 
-Проверьте `version: v0.2.1` и прежнее состояние службы. `--upgrade` применяется один раз для уже установленного менеджера. Скрипт Termux:Boot вызывает прежний путь команды и сохраняется. При сообщении `Already migrated` используйте установленную команду `whisperctl`. При `Missing legacy installation` проверьте наличие команд и `$PREFIX` до повторных действий.
+Проверьте `version: v0.2.2` и прежнее состояние службы. `--upgrade` применяется один раз для уже установленного менеджера. Скрипт Termux:Boot вызывает прежний путь команды и сохраняется. При сообщении `Already migrated` используйте установленную команду `whisperctl`. При `Missing legacy installation` проверьте наличие команд и `$PREFIX` до повторных действий.
 
 ## Проверка без установки
 
@@ -31,7 +31,7 @@ whisperctl update --dry-run --all
 | Команда | Когда применять |
 |---|---|
 | `whisperctl update` | Установить более новую стабильную версию менеджера. |
-| `whisperctl update --version v0.2.1` | Выбрать конкретный совместимый выпуск с пакетом. Понижение версии блокируется. |
+| `whisperctl update --version v0.2.2` | Выбрать конкретный совместимый выпуск с пакетом. Понижение версии блокируется. |
 | `whisperctl update --all` | Также проверить уже загруженные известные модели и при изменении ревизии собрать движок. |
 | `whisperctl update --engine` | Пересобрать только движок по ревизии, указанной в пакете выбранного выпуска. |
 | `whisperctl rollback` | Восстановить одну предыдущую установку из локальной копии. |
@@ -49,4 +49,4 @@ whisperctl update --dry-run --all
 
 При ошибке проверьте `whisperctl logs`. Замена отдельных файлов атомарна, но при отключении питания в середине операции может потребоваться ручное восстановление из резервной копии.
 
-Чтобы снова перейти с v0.1.0 или v0.2.0 на v0.2.1, выполните `bash install.sh --upgrade` из каталога v0.2.1.
+Чтобы снова перейти с v0.1.0 или v0.2.0 на v0.2.2, выполните `bash install.sh --upgrade` из каталога v0.2.2.
