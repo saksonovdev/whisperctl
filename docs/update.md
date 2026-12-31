@@ -1,6 +1,6 @@
-# Updating whisperctl (v0.2.1)
+# Updating whisperctl (v0.2.2)
 
-[Русский](update.ru.md) · [Fresh installation](termux.md) · [v0.2.1 release](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.1)
+[Русский](update.ru.md) · [Fresh installation](termux.md) · [v0.2.2 release](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.2)
 
 ## First migration from v0.1.0 or v0.2.0
 
@@ -8,14 +8,14 @@ These versions lack the update command and JSON asset. Back up your data and rec
 
 ```sh
 cd "$HOME"
-git clone --branch v0.2.1 --depth 1 https://github.com/saksonovdev/whisperctl.git whisperctl-v0.2.1
-cd whisperctl-v0.2.1
+git clone --branch v0.2.2 --depth 1 https://github.com/saksonovdev/whisperctl.git whisperctl-v0.2.2
+cd whisperctl-v0.2.2
 bash install.sh --upgrade
 whisperctl version --json
 whisperctl status --json
 ```
 
-Check for `v0.2.1` and the previous service state. The boot hook remains unchanged. `Already migrated` means you can use the installed command below. For `Missing legacy installation`, check the existing commands and `$PREFIX` first.
+Check for `v0.2.2` and the previous service state. The boot hook remains unchanged. `Already migrated` means you can use the installed command below. For `Missing legacy installation`, check the existing commands and `$PREFIX` first.
 
 ## Preview without installing
 
@@ -31,7 +31,7 @@ Both query GitHub metadata without modifying managed files or the running servic
 | Command | Effect |
 |---|---|
 | `whisperctl update` | Install a newer stable CLI. |
-| `whisperctl update --version v0.2.1` | Select a compatible stable tag. Downgrades are refused. |
+| `whisperctl update --version v0.2.2` | Select a compatible stable tag. Downgrades are refused. |
 | `whisperctl update --all` | Also verify installed known weights and build a changed engine revision. |
 | `whisperctl update --engine` | Rebuild only the engine pinned in the selected release asset. |
 | `whisperctl rollback` | Restore one previous installation from the local backup. |
@@ -49,6 +49,6 @@ Run `whisperctl status` immediately after rollback. The restored CLI handles thi
 
 Check `whisperctl logs` if recovery fails. A crash during multi-file replacement may require manual recovery; retain backups. The updater trusts GitHub and the publisher. It checks the SHA-256 digest provided by GitHub. There is no independent signature.
 
-To migrate again from v0.1.0 or v0.2.0 to v0.2.1, run `bash install.sh --upgrade` from the v0.2.1 checkout.
+To migrate again from v0.1.0 or v0.2.0 to v0.2.2, run `bash install.sh --upgrade` from the v0.2.2 checkout.
 
 Maintainers: from a clean reviewed checkout run `python3 scripts/package.py > whisperctl.json`. Verify its version and attach the JSON as a release asset. No asset is published by tests.

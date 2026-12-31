@@ -1,6 +1,6 @@
 # whisperctl · управление Whisper в Termux
 
-[English](README.md) · [Выпуск v0.2.1](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.1) · [Задачи](https://github.com/saksonovdev/whisperctl/issues) · [Разработка](AGENTS.md)
+[English](README.md) · [Выпуск v0.2.2](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.2) · [Задачи](https://github.com/saksonovdev/whisperctl/issues) · [Разработка](AGENTS.md)
 
 `whisperctl` запускает [whisper.cpp](https://github.com/ggml-org/whisper.cpp) на телефоне. После установки распознавание работает локально. Для проверки достаточно тестового WAV из исходников движка. Диктовку с микрофона выполняет отдельное приложение, например Sasayaki.
 
@@ -17,7 +17,7 @@
 
 ```sh
 pkg update && pkg install git
-git clone --branch v0.2.1 --depth 1 https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.2 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh --start
 whisperctl status

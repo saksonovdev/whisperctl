@@ -84,7 +84,7 @@ for tag in v0.1.0 v0.2.0; do
  check_state
  cli=$PREFIX/bin/whisperctl
  "$cli" version --json | python3 -c 'import json, sys
-if json.load(sys.stdin)["version"] != "v0.2.1": sys.exit("wrong migrated version")'
+if json.load(sys.stdin)["version"] != "v0.2.2": sys.exit("wrong migrated version")'
  if "$cli" update --help | grep -q -- '--rollback'; then
   "$cli" update --rollback
  else

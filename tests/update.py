@@ -18,9 +18,9 @@ with tempfile.TemporaryDirectory() as d:
     cli = runpy.run_path(str(root / 'whisperctl'))
     mod = runpy.run_path(str(root / 'whisper-update'))
     apply = mod['upgrade']
-    v = 'v0.2.2'
+    v = 'v0.2.3'
     payload = mod['source'](Path('bin'), v, cli['ENGINE'])
-    payload['files']['whisperctl'] = payload['files']['whisperctl'].replace('v0.2.1', v)
+    payload['files']['whisperctl'] = payload['files']['whisperctl'].replace('v0.2.2', v)
     body = json.dumps(payload).encode()
     meta = dict(tag_name=v, draft=False, prerelease=False, assets=[dict(name='whisperctl.json',digest='sha256:'+hashlib.sha256(body).hexdigest())])
     def snapshot():
