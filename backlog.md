@@ -1,6 +1,10 @@
-# whisperctl · v0.2.1
+# whisperctl · история работ
 
-[OpenSpec](openspec/changes/archive/2026-12-30-safe-updates/proposal.md)
+В [Issues](https://github.com/saksonovdev/whisperctl/issues) собираем воспроизводимые проблемы и предложения. Согласованные работы ведём в карточках [Backlog.md](backlog/tasks/). Критерии поведения храним в [спецификациях OpenSpec](openspec/specs/). Установленную версию сверяйте с [выпусками](https://github.com/saksonovdev/whisperctl/releases).
+
+## v0.2.1
+
+[Обоснование](openspec/changes/archive/2026-12-30-safe-updates/proposal.md) · [Сценарии приёмки](openspec/specs/updates/spec.md) · [Обновление](docs/update.ru.md)
 
 - [TASK-8 · Версии компонентов](backlog/tasks/task-8%20-%20update.md)
 - [TASK-9 · Проверка GitHub Releases](backlog/tasks/task-9%20-%20update.md)
@@ -11,9 +15,9 @@
 - [TASK-14 · Миграция старых установок на AVD](backlog/tasks/task-14%20-%20update.md)
 - [TASK-15 · Документация обновления RU/EN](backlog/tasks/task-15%20-%20update.md)
 
-# whisperctl · v0.2.0
+## v0.2.0
 
-[OpenSpec](openspec/changes/archive/2026-12-30-bootstrap-termux/proposal.md) · [Сценарии приёмки](openspec/specs/bootstrap/spec.md)
+[Обоснование](openspec/changes/archive/2026-12-30-bootstrap-termux/proposal.md) · [Сценарии приёмки](openspec/specs/bootstrap/spec.md) · [Установка актуальной версии](docs/termux.ru.md)
 
 Статусы — в карточках Backlog.md. В Termux их можно редактировать как Markdown.
 
