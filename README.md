@@ -1,31 +1,35 @@
 # whisperctl
 
-Automatic model installation in Termux requires Android 11+ (API 30) or hard-link support. Existing models can still be verified without either.
-
-[Fresh Termux guide](docs/termux.md) · [Roadmap](backlog.md)
-
-
-[Русский](README.ru.md) · MIT · Android / Termux · Python 3.10+ standard library
+[Русский](README.ru.md) · [v0.2.1](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.1) · [Issues](https://github.com/saksonovdev/whisperctl/issues) · [Contributor notes](AGENTS.md)
 
 Manage a local whisper.cpp HTTP server independently of any keyboard. The watchdog restarts its own child after an exit, backing off from 2 to 60 seconds. It does not restart hung processes or survive a system-wide Termux stop by itself.
+
+| Goal | Guide |
+|---|---|
+| Get a transcript without microphone access | [Fresh Termux → sample WAV](docs/termux.md) |
+| Connect a keyboard or diagnose a failure | [Sasayaki](docs/termux.md#client-and-automatic-start) · [Recovery](docs/termux.md#recovery) |
+| Upgrade an existing installation | [Migrate from v0.1.0 / v0.2.0, update and roll back](docs/update.md) |
+| Review released work | [Backlog.md tasks and OpenSpec requirements](backlog.md) |
 
 ## Setup
 
 [![CI](https://github.com/saksonovdev/whisperctl/actions/workflows/ci.yml/badge.svg)](https://github.com/saksonovdev/whisperctl/actions/workflows/ci.yml) ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
+Start in Termux's private `$HOME`. Allow several GB of storage and internet access for setup. The manager uses the Python 3.10+ standard library; the installer requests Python via `pkg`. Automatic model installation requires Android 11+ (API 30) or hard-link support. If `command -v whisperctl` already prints a path, use the [update guide](docs/update.md).
+
 ```sh
-pkg install git
+pkg update && pkg install git
 git clone --branch v0.2.1 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
-bash install.sh
-whisperctl start
+bash install.sh --start
 whisperctl status
+whisperctl doctor
 ```
 
-The installer uses `pkg`, builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp) at a pinned revision if needed, and downloads Small (~190 MB) from Hugging Face. It checks SHA-256 even for existing model files. Stop other managers on the same port before starting. No audio is needed for setup.
+The installer uses `pkg`, builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp) at a pinned revision if needed, and downloads Small (~190 MB) from Hugging Face. It checks SHA-256 even for existing model files. Use `--start` only on a fresh install. After four `OK` checks, [transcribe the bundled WAV](docs/termux.md#verify-the-server).
 
 - `bash install.sh --boot`: install a Termux:Boot hook. Install the matching [Termux:Boot](https://github.com/termux/termux-boot/releases) and open it once, then run `whisperctl enable`. Android background restrictions may delay startup.
-- `--no-packages`, `--no-build`, `--no-download`: skip individual steps. `--turbo` downloads Turbo instead; select it with `whisperctl model turbo` before starting.
+- `--no-packages`, `--no-build`, `--no-download`: skip individual steps. `--no-download` excludes `--start`. `--turbo --start` selects Turbo during a fresh install. With `--turbo` alone, select it with `whisperctl model turbo` before starting.
 - `whisperctl download turbo`: get the optional model (~574 MB). Default model directory: `~/.cache/whisper-models/`.
 - `bash uninstall.sh`: stop managed service and remove marked scripts and boot hook. Keeps config, models, source, build and logs.
 
@@ -35,9 +39,11 @@ Use `whisperctl restart`, `stop`, `model small`, `model turbo`, `models` or `hea
 
 ## Configuration
 
-Edit `~/.config/whisperctl/whisper.conf` (plain KEY=value; stop before changing port or state directory). Environment variables override it: `WHISPER_SERVER`, `WHISPER_MODELS`, `WHISPER_STATE` (default `~/.whisper-watchdog`), `WHISPER_PORT` (18765), `WHISPER_LANG` (ru), `WHISPER_THREADS` (6). Keep these consistent across commands. Stop other supervisors on the same port first.
+Edit `~/.config/whisperctl/whisper.conf` ([example](whisper.conf.example), plain KEY=value; stop before changing port or state directory). Environment variables override it: `WHISPER_SERVER`, `WHISPER_MODELS`, `WHISPER_STATE` (default `~/.whisper-watchdog`), `WHISPER_PORT` (18765), `WHISPER_LANG` (ru), `WHISPER_THREADS` (6). Keep these consistent across commands. Only one manager can use a given port.
 
 POST multipart `file` to `http://127.0.0.1:18765/v1/audio/transcriptions`. Prefer WAV, 16 kHz mono. The model is selected by the service, not by the API model field. No authentication: other apps on this device may access the server. Do not expose it to a network.
+
+## Testing
 
 Run `bash tests/smoke.sh` with an installed server and Small model; uses separate state and port 28765.
 

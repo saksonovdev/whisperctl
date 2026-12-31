@@ -1,0 +1,52 @@
+name: Ошибка whisperctl / Report a bug
+description: Установка, модель, локальный сервер, обновление / Setup, model, local server or upgrade
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Используйте комплектный WAV. Не публикуйте записи, распознанный текст, ключи, настройки и полные журналы.
+        Use the bundled WAV. Omit audio, transcripts, keys, settings and full logs.
+        [Проверка по шагам](https://github.com/saksonovdev/whisperctl/blob/main/docs/termux.ru.md) · [Verification](https://github.com/saksonovdev/whisperctl/blob/main/docs/termux.md)
+  - type: input
+    id: version
+    attributes:
+      label: Версия / Version
+      description: Тег или версия whisperctl, ревизия движка, модель / Tag or CLI version, engine revision and model
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Android, ABI, Termux, Python
+    validations:
+      required: true
+  - type: dropdown
+    id: step
+    attributes:
+      label: Первый сбой / First failed step
+      options:
+        - Установка или сборка / Installation or build
+        - Загрузка модели или SHA-256 / Model download or digest
+        - Запуск, doctor или /health / Startup or diagnostics
+        - Распознавание WAV / WAV transcription
+        - Только клиент / Client only
+        - Автозапуск / Boot
+        - Миграция, обновление или откат / Migration, update or rollback
+        - Другое / Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Шаги / Steps to reproduce
+      description: Укажите команды и состояние до сбоя / Include commands and initial service state.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Ожидаемый и фактический результат / Expected and actual result
+      description: Укажите названия неудачных проверок doctor и код HTTP, если доступны / List failed doctor checks and the HTTP status if available.
+    validations:
+      required: true
