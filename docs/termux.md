@@ -45,7 +45,7 @@ For [Sasayaki RU](https://github.com/saksonovdev/sasayaki/tree/l10n/ru) on the s
 
 1. Add a provider at `http://127.0.0.1:18765` without a key. The app adds `/v1/audio/transcriptions`.
 2. Enter `whisper-1` manually, even if `/v1/models` is unavailable. Choose the local speech provider and language in the active profile. Disable text cleanup for the first test: an external chat model can receive the transcript.
-3. Dictate a short, non-sensitive phrase. If the app reports that it is offline after the WAV test passed, check Android connectivity. [Revision c9fbb7c](https://github.com/saksonovdev/sasayaki/blob/c9fbb7c7304b50e12004df47d4af617b2d35c70f/app/src/main/java/com/sasayaki/domain/transcription/TranscriptionManager.kt#L91) checks for a network before requesting local transcription. The home screen health indicator expects the default port `18765`.
+3. Dictate a short, non-sensitive phrase. If the app reports that it is offline after the WAV test passed, check Android connectivity. [Revision c9fbb7c](https://github.com/saksonovdev/sasayaki/blob/c9fbb7c7304b50e12004df47d4af617b2d35c70f/app/src/main/java/com/sasayaki/domain/transcription/TranscriptionManager.kt#L91) checks for a network before requesting local transcription. See the [offline test case](https://github.com/saksonovdev/sasayaki/issues/1). The home screen health indicator expects the default port `18765`.
 
 Use `whisperctl model small` or download Turbo with `whisperctl download turbo` and select it with `whisperctl model turbo`. Other apps on the phone can access the unauthenticated loopback port. Do not expose it externally.
 
