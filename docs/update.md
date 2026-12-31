@@ -4,7 +4,7 @@
 
 ## First migration from v0.1.0 or v0.2.0
 
-These versions lack the update command and JSON asset. Back up your data and expect a brief interruption if running. Choose an unused directory in Termux's private home. Run each step separately and stop on error:
+These versions lack the update command and JSON asset. Back up your data and record the service state from `whisperctl status`. Expect a brief interruption if the service is running. Choose an unused directory in Termux's private home. Run each step separately and stop on error:
 
 ```sh
 cd "$HOME"
@@ -40,8 +40,15 @@ Builds require Git, CMake, Clang and Make. Custom engine paths and system packag
 
 ## Recovery
 
-Rollback preserves settings, model selection and user data. After rolling back to a legacy CLI use the migration command again. If the service was active, [repeat the WAV test](termux.md#verify-the-server); otherwise confirm it stayed stopped with `whisperctl status --json` on v0.2.1.
+`whisperctl rollback` restores the last saved installation and preserves settings, model selection and user data.
 
-The updater trusts GitHub and the publisher. It validates GitHub's SHA-256, not an independent signature. A crash during multi-file replacement may require manual recovery; retain backups. Use `whisperctl status`, `whisperctl logs` and `whisperctl doctor` (v0.2.0+) to investigate failures.
+Run `whisperctl status` immediately after rollback. The restored CLI handles this command. Use plain text on v0.1.0 and v0.2.0. `whisperctl status --json` is available starting with v0.2.1.
+
+- If the service was stopped, check that `watchdog` is `False` and that `enabled` and `paused` match their previous values.
+- If the service was running, check that `watchdog` and `healthy` are both `True`. Repeat the [two `curl` requests for `/health` and the sample WAV](termux.md#verify-the-server). On v0.1.0 skip `whisperctl doctor`, which was introduced in v0.2.0.
+
+Check `whisperctl logs` if recovery fails. A crash during multi-file replacement may require manual recovery; retain backups. The updater trusts GitHub and the publisher. It checks the SHA-256 digest provided by GitHub. There is no independent signature.
+
+To migrate again from v0.1.0 or v0.2.0 to v0.2.1, run `bash install.sh --upgrade` from the v0.2.1 checkout.
 
 Maintainers: from a clean reviewed checkout run `python3 scripts/package.py > whisperctl.json`. Verify its version and attach the JSON as a release asset. No asset is published by tests.

@@ -78,6 +78,7 @@ for tag in v0.1.0 v0.2.0; do
  cp "$cfg" config
  cp "$hook" boot
  for cmd in "${commands[@]}"; do cp "$bin/$cmd" "$cmd"; done
+ before=$("$bin/whisperctl" status)
  check_state
  upgrade
  check_state
@@ -90,6 +91,12 @@ if json.load(sys.stdin)["version"] != "v0.2.1": sys.exit("wrong migrated version
   "$cli" rollback
  fi
  check_commands
+ # The restored v0.1.0 / v0.2.0 CLI supports only plain-text status.
+ restored=$("$cli" status)
+ [[ $restored == "$before" ]] || fail 'service status changed after rollback'
+ for field in watchdog=False enabled=True paused=True model=turbo; do
+  [[ " $restored " == *" $field "* ]] || fail "missing $field after rollback"
+ done
  check_state
  # Neither legacy CLI supports update. Check parsing, not a live release query.
  "$cli" models > /dev/null
