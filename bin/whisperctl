@@ -10,7 +10,7 @@ import sys
 import time
 import urllib.request
 
-VERSION = 'v0.2.2'
+VERSION = 'v0.2.3'
 ENGINE = 'c331e9ca30b539cb5104150cabd654b6d6cd011c'
 
 os.umask(0o077)
@@ -203,6 +203,102 @@ def doctor():
     return 0 if all(ok for ok, _, _ in checks) else 1
 
 
+def read_wav(path):
+    import io
+    import stat
+    import wave
+
+    limit = 8 * 1024 * 1024
+
+    def open_sample(name, flags):
+        # A substituted FIFO must not block the diagnostic.
+        return os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+    try:
+        with open(path.expanduser(), 'rb', opener=open_sample) as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                sys.exit('Expected a regular WAV file')
+            audio = stream.read(limit + 1)
+    except (OSError, RuntimeError):
+        sys.exit('Cannot read WAV. Check ~/whisper.cpp/samples/jfk.wav or run whisperctl test /path/to/sample.wav')
+    if len(audio) > limit:
+        sys.exit('WAV exceeds the 8 MiB limit')
+    try:
+        with wave.open(io.BytesIO(audio), 'rb') as wav:
+            if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, 16000):
+                sys.exit('Expected mono 16-bit PCM WAV at 16000 Hz')
+            frames = wav.getnframes()
+            if not frames or 2 * frames > len(audio) or len(wav.readframes(frames)) != 2 * frames:
+                sys.exit('Empty or truncated WAV')
+    except (wave.Error, EOFError, RuntimeError, ValueError):
+        sys.exit('Invalid WAV. Use mono 16-bit PCM at 16000 Hz')
+    return audio
+
+
+def transcribe(audio, language, timeout):
+    import http.client
+    import signal
+
+    boundary = os.urandom(16).hex()
+    body = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\nwhisper-1\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="language"\r\n\r\n{language}\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="sample.wav"\r\n'
+        'Content-Type: audio/wav\r\n\r\n'
+    ).encode() + audio + f'\r\n--{boundary}--\r\n'.encode()
+
+    def expired(*_):
+        raise TimeoutError
+
+    # Direct connection: no environment proxy or redirect handling. Bound the
+    # entire exchange as well as individual socket operations on slow replies.
+    client = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(timeout)
+    try:
+        client.request('POST', '/v1/audio/transcriptions', body,
+                       {'Content-Type': f'multipart/form-data; boundary={boundary}'})
+        with client.getresponse() as response:
+            if response.status != 200:
+                sys.exit(f'Transcription failed: HTTP {response.status}')
+            raw = response.read(65537)
+            if len(raw) > 65536 or response.length:
+                sys.exit('Oversized or incomplete transcription response')
+    except TimeoutError:
+        sys.exit(f'Transcription timed out after {timeout}s; check whisperctl doctor')
+    except (OSError, http.client.HTTPException, ValueError):
+        sys.exit(f'Cannot transcribe on 127.0.0.1:{port}; check whisperctl doctor')
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+        client.close()
+    try:
+        data = json.loads(raw.decode('utf-8'))
+    except (ValueError, RecursionError):
+        sys.exit('Invalid transcription JSON')
+    text = data.get('text') if isinstance(data, dict) and 'error' not in data else None
+    if isinstance(text, str):
+        # Keep server-supplied terminal controls out of the result.
+        text = ''.join(c if c.isprintable() else ' ' for c in text).strip()
+        if text:
+            return text
+    sys.exit('No recognized text in transcription response')
+
+
+def test_wav(argv):
+    parser = argparse.ArgumentParser(
+        prog='whisperctl test', description='Transcribe a local WAV on the configured loopback port.')
+    parser.add_argument('wav', nargs='?', type=Path, metavar='WAV',
+                        help='mono 16 kHz 16-bit PCM, up to 8 MiB; auto-detect language for an explicit file '
+                             '(default: ~/whisper.cpp/samples/jfk.wav, English)')
+    parser.add_argument('--timeout', type=int, default=120, help='request deadline in seconds (1-600, default: 120)')
+    args = parser.parse_args(argv)
+    if not 1 <= args.timeout <= 600:
+        parser.error('--timeout must be between 1 and 600 seconds')
+    audio = read_wav(args.wav or home / 'whisper.cpp/samples/jfk.wav')
+    print(transcribe(audio, 'auto' if args.wav else 'en', args.timeout))
+
+
 def engine_revision():
     if server != home / 'whisper.cpp/build/bin/whisper-server':
         return None
@@ -217,6 +313,8 @@ def engine_revision():
 
 
 def main():
+    if sys.argv[1:2] == ['test']:
+        return test_wav(sys.argv[2:])
     if sys.argv[1:2] in (['update'], ['rollback'], ['migrate']):
         try:
             helper = Path(__file__).resolve().with_name('whisper-update')
@@ -230,7 +328,8 @@ def main():
             return module['upgrade'](globals(), sys.argv[1:])
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
             sys.exit(f'Update failed: {err}')
-    parser = argparse.ArgumentParser(epilog='Also: update [--check | --dry-run] [--version vX.Y.Z] [--all | --engine], rollback')
+    parser = argparse.ArgumentParser(epilog='Also: test [WAV] [--timeout SECONDS], update [--check | --dry-run] '
+                                    '[--version vX.Y.Z] [--all | --engine], rollback')
     parser.add_argument('action', nargs='?', default='status', choices=
                         'version start stop restart status doctor health logs model models download enable disable auto watch'.split())
     parser.add_argument('name', nargs='?', choices=models)

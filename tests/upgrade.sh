@@ -14,6 +14,7 @@ mkdir -p "$HOME" "$PREFIX/bin" "$base/guard"
 fail(){ echo "$tag: $*" >&2; exit 1; }
 
 # Catch forbidden calls even when the installer ignores their exit status.
+# shellcheck disable=SC2016
 printf '#!%s\necho "$0" >> "$TMPDIR/forbidden"\nexit 97\n' "$(command -v sh)" > "$base/deny"
 chmod 700 "$base/deny"
 for cmd in curl wget npm npx pkg apt apt-get whisperctl whisper-watchdog whisper-download whisper-server; do
@@ -84,8 +85,8 @@ for tag in v0.1.0 v0.2.0; do
  check_state
  cli=$PREFIX/bin/whisperctl
  "$cli" version --json | python3 -c 'import json, sys
-if json.load(sys.stdin)["version"] != "v0.2.2": sys.exit("wrong migrated version")'
- if "$cli" update --help | grep -q -- '--rollback'; then
+if json.load(sys.stdin)["version"] != "v0.2.3": sys.exit("wrong migrated version")'
+ if "$cli" update --help | grep -- '--rollback' >/dev/null; then
   "$cli" update --rollback
  else
   "$cli" rollback
