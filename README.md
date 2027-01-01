@@ -9,6 +9,7 @@ Manage a local whisper.cpp HTTP server independently of any keyboard. The watchd
 | Get a transcript without microphone access | [Fresh Termux → sample WAV](docs/termux.md) |
 | Connect a keyboard or diagnose a failure | [SasayakiRU](docs/termux.md#client-and-automatic-start) · [Recovery](docs/termux.md#recovery) |
 | Upgrade an existing installation | [Migrate from v0.1.0 / v0.2.0, update and roll back](docs/update.md) |
+| Ask an agent to update whisperctl in Termux | [Copyable request and verification steps](docs/agent-update.md) |
 | Review released work | [Backlog.md tasks and OpenSpec requirements](backlog.md) |
 
 ## Setup
