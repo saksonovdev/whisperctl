@@ -4,7 +4,7 @@
 
 ## v0.2.3
 
-[Обоснование](openspec/changes/local-wav-test/proposal.md) · [Сценарии приёмки](openspec/changes/local-wav-test/specs/bootstrap/spec.md) · [Проверка WAV](docs/termux.ru.md#проверка)
+[Обоснование](openspec/changes/archive/2027-01-01-local-wav-test/proposal.md) · [Сценарии приёмки](openspec/specs/bootstrap/spec.md) · [Проверка WAV](docs/termux.ru.md#проверка)
 
 - [TASK-16 · Локальная проверка WAV](backlog/tasks/task-16%20-%20wav.md)
 - [TASK-17 · Termux на main и в PR](backlog/tasks/task-17%20-%20termux-ci.md)
