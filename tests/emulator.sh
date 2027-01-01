@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # Disposable GitHub-hosted AVD only. Never install on a developer's phone.
+# Expand $HOME inside Termux, not on the host.
+# shellcheck disable=SC2016
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]
-export ANDROID_SERIAL=$(adb get-serialno)
+if [[ ${VERIFY_RELEASE:-false} == true ]]; then
+ [[ $GITHUB_EVENT_NAME == workflow_dispatch && $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+fi
+ANDROID_SERIAL=$(adb get-serialno)
+export ANDROID_SERIAL
 [[ $ANDROID_SERIAL =~ ^emulator-[0-9]+$ ]]
 adb install "$RUNNER_TEMP/termux.apk"
 adb install "$RUNNER_TEMP/boot.apk"
@@ -10,7 +16,7 @@ adb shell am start -W -n com.termux.boot/.BootActivity
 adb shell am start -W -n com.termux/.app.TermuxActivity
 prefix=/data/data/com.termux/files/usr
 home=/data/data/com.termux/files/home
-for n in {1..60}; do
+for _ in {1..60}; do
  if adb shell run-as com.termux test -x "$prefix/bin/bash"; then break; fi
  sleep 2
 done
@@ -67,8 +73,9 @@ for ext in SSE42 AVX AVX2 BMI2 FMA F16C; do
  if grep -qw "$flag" /proc/cpuinfo; then value=ON; fi
  echo "set(GGML_$ext $value CACHE BOOL \"AVD CPU\")" >> "$CMAKE_TOOLCHAIN_FILE"
 done
-base=http://127.0.0.1:18765
 bash install.sh --start --boot </dev/null
+whisperctl test | grep -iw country >/dev/null
+echo 'Verified: fresh x86_64 Termux install, model and whisperctl test (bundled WAV)'
 whisperctl stop
 bash uninstall.sh
 # Use the freshly compiled engine and verified weights, never an old network installer.
@@ -102,26 +109,8 @@ whisperctl doctor
 sed -i 's/^WHISPER_THREADS=.*/WHISPER_THREADS=2/' "$HOME/.config/whisperctl/whisper.conf"
 test -x "$HOME/.termux/boot/90-whisperctl"
 printf 'Guest CPUs: '; nproc
-response=$(mktemp)
-code=$(curl --noproxy '*' -sS --connect-timeout 5 --max-time 600 -o "$response" -w '%{http_code}' \
- -F "file=@$HOME/whisper.cpp/samples/jfk.wav" -F language=en -F model=whisper-1 \
- "$base/v1/audio/transcriptions") || { rc=$?; echo "Transcription transport failed: curl $rc" >&2; exit "$rc"; }
-[[ $code == 200 ]] || { echo "Transcription HTTP $code" >&2; exit 1; }
-python3 - "$response" <<'PYTEST'
-import json, sys
-from pathlib import Path
-body = Path(sys.argv[1]).read_bytes()
-if not body.strip():
-    sys.exit('Empty transcription response')
-try:
-    data = json.loads(body)
-except (ValueError, UnicodeError):
-    sys.exit('Invalid transcription JSON')
-text = data.get('text') if isinstance(data, dict) else None
-if not isinstance(text, str) or 'country' not in text.lower():
-    sys.exit('Test recording was not recognized')
-print('Verified: fresh x86_64 Termux install, model and WAV inference')
-PYTEST
+whisperctl test "$HOME/whisper.cpp/samples/jfk.wav" --timeout 600 | grep -iw country >/dev/null
+echo 'Verified: explicit WAV path after migration'
 whisperctl health
 GUEST
 
@@ -132,7 +121,7 @@ before=$(boot_count)
 [[ $before =~ ^[0-9]+$ ]]
 adb -s "$ANDROID_SERIAL" reboot
 timeout 180 adb wait-for-device
-for n in {1..100}; do
+for _ in {1..100}; do
  if [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then
   after=$(boot_count)
   if [[ $after =~ ^[0-9]+$ ]] && ((after > before)); then break; fi
@@ -142,9 +131,43 @@ done
 [[ ${after:-} =~ ^[0-9]+$ ]] && ((after > before)) || exit 1
 adb shell wm dismiss-keyguard
 # No manual start, no synthetic broadcast and no manual hook invocation.
-for n in {1..60}; do
+for _ in {1..60}; do
  if termux 'whisperctl health'; then break; fi
  sleep 3
 done
 termux 'whisperctl doctor && whisperctl health'
 echo "Verified: Termux:Boot restored managed service ($before -> $after)"
+
+# Opt-in only: normal PR and push checks must work before the tag exists.
+if [[ ${VERIFY_RELEASE:-false} == true ]]; then
+ version=$(termux 'whisperctl version --json' | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')
+ [[ $version == "$GITHUB_REF_NAME" ]]
+ git archive v0.2.2 bin install.sh whisper.conf.example | termux 'cd "$HOME" && mkdir previous && cd previous && tar xf -'
+ termux 'cd "$HOME/project" && bash -s' <<'RELEASE'
+set -euo pipefail
+version() { whisperctl version --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])'; }
+target=$(version)
+bash uninstall.sh </dev/null
+bash "$HOME/previous/install.sh" --no-packages --no-build --no-download --boot </dev/null
+whisperctl enable
+[[ $(version) == v0.2.2 ]]
+before=$(whisperctl status --json)
+cp "$PREFIX/bin/whisperctl" "$HOME/previous-cli"
+cp "$HOME/.config/whisperctl/whisper.conf" "$HOME/previous-config"
+cp "$HOME/.termux/boot/90-whisperctl" "$HOME/previous-hook"
+whisperctl update --check --version "$target" --json
+whisperctl update --dry-run --version "$target"
+[[ $(whisperctl status --json) == "$before" ]]
+whisperctl update --version "$target"
+[[ $(version) == "$target" ]]
+whisperctl doctor
+whisperctl test | grep -iw country >/dev/null
+whisperctl rollback
+[[ $(whisperctl status --json) == "$before" ]]
+cmp "$HOME/previous-cli" "$PREFIX/bin/whisperctl"
+cmp "$HOME/previous-config" "$HOME/.config/whisperctl/whisper.conf"
+cmp "$HOME/previous-hook" "$HOME/.termux/boot/90-whisperctl"
+whisperctl doctor
+echo "Verified: published v0.2.2 -> $target, bundled WAV and rollback to v0.2.2"
+RELEASE
+fi

@@ -1,13 +1,13 @@
 # whisperctl · управление Whisper в Termux
 
-[English](README.md) · [Выпуск v0.2.2](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.2) · [Задачи](https://github.com/saksonovdev/whisperctl/issues) · [Разработка](AGENTS.md)
+[English](README.md) · [Выпуск v0.2.3](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.3) · [Задачи](https://github.com/saksonovdev/whisperctl/issues) · [Разработка](AGENTS.md)
 
-`whisperctl` запускает [whisper.cpp](https://github.com/ggml-org/whisper.cpp) на телефоне. После установки распознавание работает локально. Для проверки достаточно тестового WAV из исходников движка. Диктовку с микрофона выполняет отдельное приложение, например Sasayaki.
+`whisperctl` запускает [whisper.cpp](https://github.com/ggml-org/whisper.cpp) на телефоне. После установки распознавание работает локально. Для проверки достаточно тестового WAV из исходников движка. Диктовку с микрофона выполняет отдельное приложение, например [SasayakiRU](https://github.com/saksonovdev/sasayaki-ru).
 
 | Задача | Инструкция |
 |---|---|
 | Установить сервер и получить первый текст | [Чистый Termux → тестовый WAV](docs/termux.ru.md) |
-| Подключить приложение или найти причину сбоя | [Sasayaki](docs/termux.ru.md#клиент-и-автозапуск) · [Диагностика](docs/termux.ru.md#если-возникла-ошибка) |
+| Подключить приложение или найти причину сбоя | [SasayakiRU](docs/termux.ru.md#клиент-и-автозапуск) · [Диагностика](docs/termux.ru.md#если-возникла-ошибка) |
 | Обновить существующую установку | [Переход с v0.1.0 / v0.2.0, обновление и откат](docs/update.ru.md) |
 | Проверить, что вошло в выпуск | [Карточки Backlog.md и требования OpenSpec](backlog.md) |
 
@@ -17,14 +17,17 @@
 
 ```sh
 pkg update && pkg install git
-git clone --branch v0.2.2 --depth 1 https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.3 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh --start
 whisperctl status
 whisperctl doctor
+whisperctl test
 ```
 
-Установщик ставит зависимости, при необходимости собирает whisper.cpp и загружает Small (~190 МБ), проверяя SHA-256. `--start` предназначен для первой установки. Ожидаются четыре строки `OK`. Следующий шаг — [распознать тестовый WAV](docs/termux.ru.md#проверка).
+Установщик ставит зависимости, при необходимости собирает whisper.cpp и загружает Small (~190 МБ), проверяя SHA-256. `--start` предназначен для первой установки.
+
+`whisperctl doctor` проверяет готовность службы (четыре строки `OK`). `whisperctl test` отправляет комплектный WAV на настроенный локальный порт и выводит английскую фразу со словом `country`. Микрофон, прокси и перенаправления не используются. Если образца нет, [укажите свой тестовый WAV](docs/termux.ru.md#проверка).
 
 ## Настройки
 
@@ -39,6 +42,7 @@ whisperctl doctor
 
 - `whisperctl start`, `stop`, `restart` — управление процессом.
 - `whisperctl status`, `health`, `logs` — состояние, код проверки API и журнал.
+- `whisperctl test [WAV] [--timeout СЕКУНДЫ]` — проверка распознавания без изменения настроек и запуска службы.
 - `whisperctl model small` или `whisperctl model turbo` — выбор модели. Работающий сервер перезапустится.
 - `whisperctl enable` — запустить и разрешить автозапуск. Для восстановления после перезагрузки настройте внешний вызов `whisperctl auto`, например в Termux:Boot.
 - `whisperctl disable` — отключить автозапуск без остановки. `stop` приостанавливает автозапуск до команды `start` или `enable`.
@@ -46,3 +50,9 @@ whisperctl doctor
 Для клиента укажите базовый адрес `http://127.0.0.1:18765`. Полный путь запроса — `POST /v1/audio/transcriptions`. Сервер не требует ключа, к нему могут обращаться другие приложения на телефоне. Не открывайте порт в сеть.
 
 Наблюдатель перезапускает завершившийся дочерний процесс с задержкой от 2 до 60 секунд. Он не отслеживает зависания и не переживает принудительную остановку Termux. Журнал менеджера содержит события службы без аудио и расшифровок. Запуск и смена модели требуют совпадения SHA-256.
+
+## Проверки для разработчиков
+
+`python3 tests/transcription.py` проверяет установленную команду на синтетическом WAV и локальном HTTP-сервере. `bash tests/bootstrap.sh` собирает движок, загружает Small и проверяет комплектный WAV во временном каталоге.
+
+[Эмулятор Termux](https://github.com/saksonovdev/whisperctl/actions/workflows/termux.yml) запускается для PR и изменений в `main`, если затронуты команды, установщики, пример конфигурации, упаковка, тесты или сам Android workflow. Для остальных изменений доступен ручной запуск.

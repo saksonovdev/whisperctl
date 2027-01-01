@@ -12,7 +12,8 @@ if [[ -f $toolchain_prefix/include/android/api-level.h ]]; then
  cp "$toolchain_prefix/include/android/api-level.h" "$PREFIX/include/android/"
 fi
 export PATH="$PREFIX/bin:$PATH"
-export WHISPER_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+WHISPER_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+export WHISPER_PORT
 [[ $WHISPER_PORT =~ ^[0-9]+$ && $WHISPER_PORT != 18765 ]] || exit 1
 cleanup(){
  if [[ -x $PREFIX/bin/whisperctl ]]; then "$PREFIX/bin/whisperctl" stop || return 1; fi
@@ -24,9 +25,11 @@ cfg=$HOME/.config/whisperctl/whisper.conf
 echo '# test marker' >> "$cfg"
 bash install.sh --no-packages
 grep -qx '# test marker' "$cfg"
-curl --noproxy '*' -fsS --max-time 120 -F "file=@$HOME/whisper.cpp/samples/jfk.wav" -F language=en -F model=whisper-1 "http://127.0.0.1:$WHISPER_PORT/v1/audio/transcriptions" | python3 -c 'import json,sys; assert "country" in json.load(sys.stdin)["text"].lower()'
+whisperctl test | grep -iw country >/dev/null
+whisperctl test "$HOME/whisper.cpp/samples/jfk.wav" | grep -iw country >/dev/null
 whisperctl stop
 if whisperctl doctor; then exit 1; fi
+if whisperctl test; then exit 1; fi
 bash uninstall.sh
 test -s "$cfg"
 echo 'PASS: real engine, verified model, transcription, repeat install, offline diagnostics, uninstall'

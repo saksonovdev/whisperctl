@@ -5,8 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Используйте комплектный WAV. Не публикуйте записи, распознанный текст, ключи, настройки и полные журналы.
-        Use the bundled WAV. Omit audio, transcripts, keys, settings and full logs.
+        Для проверки используйте комплектный WAV (`whisperctl test` с v0.2.3). Не публикуйте записи, распознанный текст, ключи, настройки и полные журналы.
+        Use the bundled WAV (`whisperctl test` since v0.2.3). Omit audio, transcripts, keys, settings and full logs.
         [Проверка по шагам](https://github.com/saksonovdev/whisperctl/blob/main/docs/termux.ru.md) · [Verification](https://github.com/saksonovdev/whisperctl/blob/main/docs/termux.md)
   - type: input
     id: version
@@ -29,7 +29,7 @@ body:
         - Установка или сборка / Installation or build
         - Загрузка модели или SHA-256 / Model download or digest
         - Запуск, doctor или /health / Startup or diagnostics
-        - Распознавание WAV / WAV transcription
+        - Распознавание WAV / WAV transcription (whisperctl test)
         - Только клиент / Client only
         - Автозапуск / Boot
         - Миграция, обновление или откат / Migration, update or rollback

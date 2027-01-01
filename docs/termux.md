@@ -4,7 +4,7 @@
 
 Automatic model installation in Termux requires Android 11+ (API 30) or hard-link support. Existing models can still be verified without either.
 
-Release `v0.2.2`. Open the [official Termux app](https://github.com/termux/termux-app/releases) once. Run inside private HOME, not shared Android storage. Packages, GitHub and Hugging Face need internet during setup. Inference is local; root, microphone access, an agent app, Node and pip packages are not required.
+Release `v0.2.3`. Open the [official Termux app](https://github.com/termux/termux-app/releases) once. Run inside private HOME, not shared Android storage. Packages, GitHub and Hugging Face need internet during setup. Inference is local; root, microphone access, an agent app, Node and pip packages are not required.
 
 ## First start
 
@@ -14,7 +14,7 @@ Stop on errors and review package prompts. Allow several GB for dependencies and
 pkg update && pkg install git
 mkdir -p ~/devel/projects/gh/saksonovdev
 cd ~/devel/projects/gh/saksonovdev
-git clone --branch v0.2.2 --depth 1 https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.3 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh --start
 ```
@@ -24,28 +24,39 @@ bash install.sh --start
 ```sh
 whisperctl status
 whisperctl doctor
-curl --noproxy '*' -fsS --max-time 4 http://127.0.0.1:18765/health
-curl --noproxy '*' -fsS --max-time 120 \
-  -F "file=@$HOME/whisper.cpp/samples/jfk.wav" -F language=en -F model=whisper-1 \
-  http://127.0.0.1:18765/v1/audio/transcriptions
+whisperctl test
 ```
 
 | Step | Expected result |
 |---|---|
 | `whisperctl status` | `watchdog` and `healthy` both show `True` (`true` in `status --json`). |
 | `whisperctl doctor` | Four `OK` checks: executable, full model digest, supervisor lock and `/health`. The command does not download or repair files. A failed check returns a nonzero exit code. |
-| `GET /health` | `{"status":"ok"}`. If the watchdog is inactive, check which process owns the port. |
-| `POST /v1/audio/transcriptions` | JSON `text` contains “country”. This uses the bundled WAV, without microphone access. |
+| `whisperctl test` | A line of English text, usually including “country”, from `~/whisper.cpp/samples/jfk.wav`. |
 
-If the HTTP check passes but transcription fails, check the WAV path, request format and model before configuring an app.
+`test` posts the file to `http://127.0.0.1:<WHISPER_PORT>/v1/audio/transcriptions`. It takes the port from configuration (default `18765`) with the environment taking precedence. It uses no microphone, proxy or redirects. It does not start the service, download files or log the transcript. Only HTTP 200 with a nonblank JSON `text` string counts as success. Errors go to stderr with a nonzero exit code. For a slow device, try `whisperctl test --timeout 300` (default 120 seconds, range 1–600).
+
+If you used `--no-build`, set a custom `WHISPER_SERVER` or removed the engine checkout, supply a short, non-sensitive file: `whisperctl test "$HOME/sample.wav"`. Use a regular file, no symlink, up to 8 MiB, mono 16-bit PCM at 16 kHz. An explicit path enables automatic language detection for that request. The default sample uses English. Both leave `WHISPER_LANG` unchanged. The update package contains scripts only.
+
+### HTTP checks for older versions
+
+Before v0.2.3, use the following requests. Substitute the configured port and actual sample path if needed:
+
+```sh
+curl --noproxy '*' -fsS --max-time 4 http://127.0.0.1:18765/health
+curl --noproxy '*' -fsS --max-time 120 \
+  -F "file=@$HOME/whisper.cpp/samples/jfk.wav" -F language=en -F model=whisper-1 \
+  http://127.0.0.1:18765/v1/audio/transcriptions
+```
+
+Expect `{"status":"ok"}` and JSON `text` containing “country”. If `/health` passes but transcription fails, check the WAV path, format and model before configuring an app.
 
 ## Client and automatic start
 
-For [Sasayaki RU](https://github.com/saksonovdev/sasayaki/tree/l10n/ru) on the same phone:
+For [SasayakiRU](https://github.com/saksonovdev/sasayaki-ru) (default branch [`l10n/ru`](https://github.com/saksonovdev/sasayaki-ru/tree/l10n/ru)) on the same phone:
 
 1. Add a provider at `http://127.0.0.1:18765` without a key. The app adds `/v1/audio/transcriptions`.
 2. Enter `whisper-1` manually, even if `/v1/models` is unavailable. Choose the local speech provider and language in the active profile. Disable text cleanup for the first test: an external chat model can receive the transcript.
-3. Dictate a short, non-sensitive phrase. If the app reports that it is offline after the WAV test passed, check Android connectivity. [Revision c9fbb7c](https://github.com/saksonovdev/sasayaki/blob/c9fbb7c7304b50e12004df47d4af617b2d35c70f/app/src/main/java/com/sasayaki/domain/transcription/TranscriptionManager.kt#L91) checks for a network before requesting local transcription. See the [offline test case](https://github.com/saksonovdev/sasayaki/issues/1). The home screen health indicator expects the default port `18765`.
+3. Dictate a short, non-sensitive phrase. If `whisperctl test` works but the app reports that it is offline, check Android connectivity. Older builds can require an active network before sending even a local request. See [SasayakiRU issue #1](https://github.com/saksonovdev/sasayaki-ru/issues/1). The home screen health indicator in older builds expects the default port `18765`.
 
 Use `whisperctl model small` or download Turbo with `whisperctl download turbo` and select it with `whisperctl model turbo`. Other apps on the phone can access the unauthenticated loopback port. Do not expose it externally.
 
@@ -55,7 +66,7 @@ For automatic start install [Termux:Boot](https://github.com/termux/termux-boot/
 
 - Package/linker errors: check connectivity, run `pkg update`, review `pkg upgrade` before accepting changes and retry. Do not reset app data.
 - Wrong digest: preserve the suspect file separately, check the source, then retry `whisperctl download small`.
-- Port occupied: inspect `whisperctl logs`; leave unrelated processes alone. Stop your service before editing `WHISPER_PORT` in `~/.config/whisperctl/whisper.conf`. Match the client and test URLs.
+- Port occupied: inspect `whisperctl logs`; leave unrelated processes alone. Stop your service before editing `WHISPER_PORT` in `~/.config/whisperctl/whisper.conf`. Update the client and any manual URLs. `whisperctl test` reads the configured port.
 - Existing source checkout: use `--no-build` with `WHISPER_SERVER` set to the existing executable.
 - For a repeat install of the same version use `bash install.sh` without `--start`. To change versions, see [migration and rollback](update.md). Run `bash uninstall.sh` from the matching checkout to stop and remove marked launchers and the boot hook. Config, models, logs and engine remain.
 

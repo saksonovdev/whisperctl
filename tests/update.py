@@ -3,13 +3,15 @@ import json
 from pathlib import Path
 import os
 import runpy
+import socket
 import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
 
-with tempfile.TemporaryDirectory() as d:
-    os.environ.update(HOME=d, PREFIX=d + '/prefix', WHISPER_PORT='48732')
+with tempfile.TemporaryDirectory() as d, socket.socket() as reserved:
+    reserved.bind(('127.0.0.1', 0))
+    os.environ.update(HOME=d, PREFIX=d + '/prefix', WHISPER_PORT=str(reserved.getsockname()[1]))
     for key in list(os.environ):
         if key.startswith('WHISPER_') and key != 'WHISPER_PORT':
             del os.environ[key]
@@ -18,9 +20,10 @@ with tempfile.TemporaryDirectory() as d:
     cli = runpy.run_path(str(root / 'whisperctl'))
     mod = runpy.run_path(str(root / 'whisper-update'))
     apply = mod['upgrade']
-    v = 'v0.2.3'
+    base_version, patch_version = cli['VERSION'].rsplit('.', 1)
+    v = f'{base_version}.{int(patch_version) + 1}'
     payload = mod['source'](Path('bin'), v, cli['ENGINE'])
-    payload['files']['whisperctl'] = payload['files']['whisperctl'].replace('v0.2.2', v)
+    payload['files']['whisperctl'] = payload['files']['whisperctl'].replace(cli['VERSION'], v, 1)
     body = json.dumps(payload).encode()
     meta = dict(tag_name=v, draft=False, prerelease=False, assets=[dict(name='whisperctl.json',digest='sha256:'+hashlib.sha256(body).hexdigest())])
     def snapshot():

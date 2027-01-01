@@ -1,3 +1,9 @@
+# 0.2.3 · 2027-01-01
+
+- Add `whisperctl test [WAV] [--timeout SECONDS]` to check local transcription independently of `doctor`. Use the bundled English sample by default. No recording, downloads, redirects or proxies.
+- Exercise the installed command in bootstrap and disposable Termux tests. Run Android validation on relevant pull requests and pushes to `main`; keep manual dispatch with an optional published-release update and rollback check.
+- Update the English and Russian setup and recovery guides, including SasayakiRU links and the connectivity check in older client builds.
+
 # 0.2.2 · 2027-01-01
 
 - Refresh the English and Russian guides and link them from the release.

@@ -1,13 +1,13 @@
 # whisperctl
 
-[Русский](README.ru.md) · [v0.2.2](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.2) · [Issues](https://github.com/saksonovdev/whisperctl/issues) · [Contributor notes](AGENTS.md)
+[Русский](README.ru.md) · [v0.2.3](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.3) · [Issues](https://github.com/saksonovdev/whisperctl/issues) · [Contributor notes](AGENTS.md)
 
 Manage a local whisper.cpp HTTP server independently of any keyboard. The watchdog restarts its own child after an exit, backing off from 2 to 60 seconds. It does not restart hung processes or survive a system-wide Termux stop by itself.
 
 | Goal | Guide |
 |---|---|
 | Get a transcript without microphone access | [Fresh Termux → sample WAV](docs/termux.md) |
-| Connect a keyboard or diagnose a failure | [Sasayaki](docs/termux.md#client-and-automatic-start) · [Recovery](docs/termux.md#recovery) |
+| Connect a keyboard or diagnose a failure | [SasayakiRU](docs/termux.md#client-and-automatic-start) · [Recovery](docs/termux.md#recovery) |
 | Upgrade an existing installation | [Migrate from v0.1.0 / v0.2.0, update and roll back](docs/update.md) |
 | Review released work | [Backlog.md tasks and OpenSpec requirements](backlog.md) |
 
@@ -19,14 +19,17 @@ Start in Termux's private `$HOME`. Allow several GB of storage and internet acce
 
 ```sh
 pkg update && pkg install git
-git clone --branch v0.2.2 --depth 1 https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.2.3 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh --start
 whisperctl status
 whisperctl doctor
+whisperctl test
 ```
 
-The installer uses `pkg`, builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp) at a pinned revision if needed, and downloads Small (~190 MB) from Hugging Face. It checks SHA-256 even for existing model files. Use `--start` only on a fresh install. After four `OK` checks, [transcribe the bundled WAV](docs/termux.md#verify-the-server).
+The installer uses `pkg`, builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp) at a pinned revision if needed, and downloads Small (~190 MB) from Hugging Face. It checks SHA-256 even for existing model files. Use `--start` only on a fresh install.
+
+`whisperctl doctor` checks readiness (four `OK` lines). `whisperctl test` sends the bundled English WAV to the configured loopback port and prints the transcript. Expect a sentence containing “country”. It uses no microphone, proxy or redirects. For a custom build or a missing sample, see [testing a local WAV](docs/termux.md#verify-the-server). To dictate with the microphone, use a separate app such as [SasayakiRU](https://github.com/saksonovdev/sasayaki-ru).
 
 - `bash install.sh --boot`: install a Termux:Boot hook. Install the matching [Termux:Boot](https://github.com/termux/termux-boot/releases) and open it once, then run `whisperctl enable`. Android background restrictions may delay startup.
 - `--no-packages`, `--no-build`, `--no-download`: skip individual steps. `--no-download` excludes `--start`. `--turbo --start` selects Turbo during a fresh install. With `--turbo` alone, select it with `whisperctl model turbo` before starting.
@@ -49,6 +52,10 @@ Run `bash tests/smoke.sh` with an installed server and Small model; uses separat
 
 CI: `bash tests/integration.sh` uses a stub server. For installed models and a real build run `bash tests/integration.sh --real "$HOME"`. Both use an isolated home and temporary port.
 
-Use `whisperctl doctor` for diagnostics. Start and model changes verify SHA-256. Custom weights with different digests are not supported.
+`python3 tests/transcription.py` checks the installed command with synthetic audio and a local HTTP server. `bash tests/bootstrap.sh` builds the engine, downloads Small and checks the real sample in isolation.
+
+[Termux emulator](https://github.com/saksonovdev/whisperctl/actions/workflows/termux.yml) runs on pull requests and pushes to `main` that change launchers, installers, example configuration, packaging, tests or the Android workflow. Manual runs are available for other changes.
+
+Start and model changes verify SHA-256. Custom weights with different digests are not supported.
 
 [Update and rollback](docs/update.md)
