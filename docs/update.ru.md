@@ -1,6 +1,6 @@
 # Обновление whisperctl (v0.2.3)
 
-[English](update.md) · [Чистая установка](termux.ru.md) · [Выпуск v0.2.3](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.3)
+[English](update.md) · [Инструкция для агента](agent-update.ru.md) · [Чистая установка](termux.ru.md) · [Выпуск v0.2.3](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.3)
 
 На **v0.2.1 или v0.2.2** начните с [проверки без установки](#проверка-без-установки), затем выполните `whisperctl update`. Заранее сохраните копию данных и проверьте `whisperctl status`. Работающая служба ненадолго перезапустится.
 
@@ -23,7 +23,7 @@ whisperctl status --json
 
 ```sh
 whisperctl update --check --json
-whisperctl update --dry-run --all
+whisperctl update --dry-run
 ```
 
 Оба варианта запрашивают метаданные GitHub. `installed` — текущая версия, `release` — выбранный выпуск, `newer` — есть ли более новая версия, `asset` — найдены ли метаданные пакета с SHA-256. При `asset=false` проверьте тег и наличие `whisperctl.json` в выпуске. Не запускайте содержимое JSON как скрипт. Предварительный просмотр оставляет файлы и службу без изменений.

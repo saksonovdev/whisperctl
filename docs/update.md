@@ -1,6 +1,6 @@
 # Updating whisperctl (v0.2.3)
 
-[Русский](update.ru.md) · [Fresh installation](termux.md) · [v0.2.3 release](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.3)
+[Русский](update.ru.md) · [Agent instructions](agent-update.md) · [Fresh installation](termux.md) · [v0.2.3 release](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.3)
 
 On **v0.2.1 or v0.2.2**, start with [preview](#preview-without-installing), then run `whisperctl update`. Back up your data and check `whisperctl status` first. A running service briefly restarts during the update.
 
@@ -23,7 +23,7 @@ Check for `v0.2.3` and the previous service state. The boot hook remains unchang
 
 ```sh
 whisperctl update --check --json
-whisperctl update --dry-run --all
+whisperctl update --dry-run
 ```
 
 Both query GitHub metadata without modifying managed files or the running service. Compare `installed` with `release` and check `newer`. If `asset` is false, verify that the selected stable release includes `whisperctl.json` with SHA-256 metadata. Never execute the JSON as a script. After migration, updates require neither a manager checkout nor `gh` or a token.
