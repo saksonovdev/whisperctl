@@ -17,6 +17,7 @@ bash tests/integration.sh
 bash tests/upgrade.sh
 python3 tests/update.py
 python3 tests/redirect.py
+python3 tests/transcription.py
 python3 tests/publish.py
 python3 tests/test_port_closed.py
 python3 scripts/package.py > /dev/null
@@ -31,4 +32,4 @@ OPENSPEC_TELEMETRY=0 npm run spec
 node node_modules/.bin/backlog task list --plain
 ```
 
-`bash tests/bootstrap.sh` отдельно собирает настоящий движок, загружает Small и распознаёт тестовый WAV во временном каталоге. Требует сети, инструментов сборки и места. [Проверку на Android](.github/workflows/termux.yml) проводите на одноразовом эмуляторе. Укажите среду, версии и пропущенные сценарии в PR. Не публикуйте пакет и не меняйте теги при проверке документации.
+`bash tests/bootstrap.sh` отдельно собирает настоящий движок, загружает Small и распознаёт тестовый WAV во временном каталоге. Требует сети, инструментов сборки и места. [Проверку на Android](.github/workflows/termux.yml) проводите на одноразовом эмуляторе. Для проверки опубликованного стабильного тега можно запустить `gh workflow run termux.yml --ref v0.2.3 -f verify_release=true`: в конце AVD обновится с v0.2.2 и проверит откат. Укажите среду, версии и пропущенные сценарии в PR. Не публикуйте пакет и не меняйте теги при проверке документации.
