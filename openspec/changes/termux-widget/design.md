@@ -6,4 +6,4 @@
 
 ## Limitations
 
-The widget lists actions. Status is a snapshot on demand. Android may require opening the Termux notification to display the session. Pinned copies on the home screen are managed by the launcher.
+The widget lists actions. Status is a snapshot on demand. Android may keep the launcher visible after starting a session. Open Termux directly or tap its notification to see the result. Pinned copies on the home screen are managed by the launcher.
