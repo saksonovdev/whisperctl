@@ -1,8 +1,8 @@
-# Updating whisperctl (v0.2.3)
+# Updating whisperctl (v0.3.0)
 
-[Русский](update.ru.md) · [Agent instructions](agent-update.md) · [Fresh installation](termux.md) · [v0.2.3 release](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.3)
+[Русский](update.ru.md) · [Agent instructions](agent-update.md) · [Fresh installation](termux.md) · [v0.3.0 release](https://github.com/saksonovdev/whisperctl/releases/tag/v0.3.0)
 
-On **v0.2.1 or v0.2.2**, start with [preview](#preview-without-installing), then run `whisperctl update`. Back up your data and check `whisperctl status` first. A running service briefly restarts during the update.
+On **v0.2.1 or newer**, start with [preview](#preview-without-installing), then run `whisperctl update`. Back up your data and check `whisperctl status` first. A running service briefly restarts during the update.
 
 ## First migration from v0.1.0 or v0.2.0
 
@@ -10,14 +10,26 @@ These versions lack the update command and JSON asset. Back up your data and rec
 
 ```sh
 cd "$HOME"
-git clone --branch v0.2.3 --depth 1 https://github.com/saksonovdev/whisperctl.git whisperctl-v0.2.3
-cd whisperctl-v0.2.3
+git clone --branch v0.3.0 --depth 1 https://github.com/saksonovdev/whisperctl.git whisperctl-v0.3.0
+cd whisperctl-v0.3.0
 bash install.sh --upgrade
 whisperctl version --json
 whisperctl status --json
 ```
 
-Check for `v0.2.3` and the previous service state. The boot hook remains unchanged. `Already migrated` means you can use the installed command below. For `Missing legacy installation`, check the existing commands and `$PREFIX` first.
+Check for `v0.3.0` and the previous service state. The migration updates an owned Termux:Boot hook from `whisperctl auto` to `whisperctl boot` and preserves configuration, models and user data. `Already migrated` means you can use the installed command below. For `Missing legacy installation`, check the existing commands and `$PREFIX` first.
+
+## Migration from v0.2.3
+
+`whisperctl update` installs the v0.3.0 scripts. The old `v0.2.3` updater cannot rewrite its boot hook, so after updating run once from the v0.3.0 checkout:
+
+```sh
+bash install.sh --boot
+grep 'whisperctl" boot' "$HOME/.termux/boot/90-whisperctl"
+whisperctl doctor
+```
+
+The `auto` command was renamed to `boot` and is no longer accepted. Existing Termux:Widget shortcuts call the unchanged `start`, `status`, `restart` and `stop` commands and keep working; `whisperctl uninstall` removes unchanged shortcuts, while `--purge` also removes a marked `~/widget.py`. The old `whisperctl rollback` command and `previous-install` snapshots are no longer used; `whisperctl uninstall --purge` cleans leftover snapshots.
 
 ## Preview without installing
 
@@ -33,26 +45,29 @@ Both query GitHub metadata without modifying managed files or the running servic
 | Command | Effect |
 |---|---|
 | `whisperctl update` | Install a newer stable CLI. |
-| `whisperctl update --version v0.2.3` | Select a compatible stable tag. Downgrades are refused. |
+| `whisperctl update --version v0.3.0` | Select a compatible stable tag. Downgrades are refused; use `whisperctl uninstall --purge --yes` and install the desired version for a clean downgrade. |
 | `whisperctl update --all` | Also verify installed known weights and build a changed engine revision. |
 | `whisperctl update --engine` | Rebuild only the engine pinned in the selected release asset. |
-| `whisperctl rollback` | Restore one previous installation from the local backup. |
 
 Builds require Git, CMake, Clang and Make. Custom engine paths and system packages are left alone. `engine_source` identifies the engine source revision, without verifying the binary.
 
-After installing v0.2.3, compare `whisperctl status --json` with the previous state. If the service was running, run `whisperctl doctor` and [check transcription with `whisperctl test`](termux.md#verify-the-server). The asset updates scripts only. If the sample is missing, pass a local WAV path.
+After installing v0.3.0, compare `whisperctl status --json` with the previous state. If the service was running, run `whisperctl doctor` and [check transcription with `whisperctl run`](termux.md#verify-the-server). The update asset contains scripts only; `model --download` handles model files. If the sample is missing, pass a local WAV path to `run`.
 
 ## Recovery
 
-`whisperctl rollback` restores the last saved installation and preserves settings, model selection and user data.
+A failed replacement automatically restores the files staged before the update and attempts to restore the prior running state. No user-facing rollback command or previous-install snapshot is retained.
 
-Run `whisperctl status` immediately after rollback. The restored CLI handles this command. Use plain text on v0.1.0 and v0.2.0. `whisperctl status --json` is available starting with v0.2.1.
+Run `whisperctl status` after a failure and check `whisperctl logs`. A crash during multi-file replacement may require manual recovery; retain backups. The updater trusts GitHub and the publisher. It checks the SHA-256 digest provided by GitHub. There is no independent signature.
 
-- If the service was stopped, check that `watchdog` is `False` and that `enabled` and `paused` match their previous values.
-- If the service was running, check that `watchdog` and `healthy` are both `True`. `whisperctl doctor` is available from v0.2.0 and `whisperctl test` from v0.2.3. On earlier versions use the [two `curl` requests for `/health` and the sample WAV](termux.md#http-checks-for-older-versions).
+If an update succeeds but the new version does not fit, prepare a clean environment for the desired release:
 
-Check `whisperctl logs` if recovery fails. A crash during multi-file replacement may require manual recovery; retain backups. The updater trusts GitHub and the publisher. It checks the SHA-256 digest provided by GitHub. There is no independent signature.
+```sh
+whisperctl uninstall --purge --yes
+git clone --branch v0.2.3 --depth 1 https://github.com/saksonovdev/whisperctl.git
+cd whisperctl
+bash install.sh --start
+```
 
-To migrate again from v0.1.0 or v0.2.0 to v0.2.3, run `bash install.sh --upgrade` from the v0.2.3 checkout.
+`whisperctl uninstall` alone keeps models, configuration, state and `~/whisper.cpp`. The legacy `bash uninstall.sh` from a matching checkout remains available for older versions.
 
 Maintainers: from a clean reviewed checkout run `python3 scripts/package.py > whisperctl.json`. Verify its version and attach the JSON as a release asset. No asset is published by tests.

@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as tmp:
     script.write_text(source.replace('ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb', digest))
     with patch.dict(os.environ, WHISPER_MODELS=tmp), patch.object(sys, 'argv', [str(script), 'small']), \
             patch('subprocess.run', side_effect=download):
-        api = runpy.run_path(str(script))
+        api = runpy.run_path(str(script), run_name='__main__')
         target = root / name
         assert target.read_bytes() == fixture
         stage = root / 'part'
@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
     with patch.dict(os.environ, WHISPER_MODELS=tmp), patch.object(sys, 'argv', [str(script), 'small']), \
             patch('fcntl.flock'), patch('subprocess.run', side_effect=collision), contextlib.redirect_stdout(output):
         try:
-            runpy.run_path(str(script))
+            runpy.run_path(str(script), run_name='__main__')
         except SystemExit as exc:
             assert exc.code and 'Target appeared' in str(exc)
         else:
@@ -97,3 +97,19 @@ with tempfile.TemporaryDirectory() as tmp, patch('ctypes.CDLL', return_value=obj
         else:
             raise AssertionError('hard-link fallback replaced an existing file')
     print('PASS: unsupported publication fails closed; hard-link path tested where available')
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    script = root / 'download'
+    script.write_text(source.replace('ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb', digest))
+    with patch.dict(os.environ, WHISPER_MODELS=tmp), patch.object(sys, 'argv', [str(script), 'small']), \
+            patch('shutil.disk_usage', return_value=SimpleNamespace(free=0)), \
+            patch('subprocess.run') as curl:
+        try:
+            runpy.run_path(str(script), run_name='__main__')
+        except SystemExit as exc:
+            assert 'Not enough free space' in str(exc)
+        else:
+            raise AssertionError('download ignored free space')
+        curl.assert_not_called()
+    print('PASS: download refuses when free space is insufficient')

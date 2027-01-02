@@ -4,6 +4,7 @@
 
 ## До выпуска
 
+- [TASK-20 · Чистый CLI v0.3.0, все модели и uninstall](backlog/tasks/task-20%20-%20cli.md) · [Сценарии приёмки](openspec/changes/cli-0.3.0/specs/bootstrap/spec.md)
 - [TASK-19 · Управление сервером через Termux:Widget](backlog/tasks/task-19%20-%20widget.md) · [Сценарии приёмки](openspec/changes/termux-widget/specs/bootstrap/spec.md)
 
 ## v0.2.3

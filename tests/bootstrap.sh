@@ -25,16 +25,16 @@ cfg=$HOME/.config/whisperctl/whisper.conf
 echo '# test marker' >> "$cfg"
 bash install.sh --no-packages
 grep -qx '# test marker' "$cfg"
-whisperctl test | grep -iw country >/dev/null
+whisperctl run | grep -iw country >/dev/null
 ln -s "$(command -v sh)" "$PREFIX/bin/sh"
 python3 scripts/widget.py install
 widget=$HOME/.shortcuts/whisperctl
 "$widget/status" </dev/null | grep -E '^healthy +True$' >/dev/null
 "$widget/restart" </dev/null
-whisperctl test "$HOME/whisper.cpp/samples/jfk.wav" | grep -iw country >/dev/null
+whisperctl run "$HOME/whisper.cpp/samples/jfk.wav" | grep -iw country >/dev/null
 "$widget/stop" </dev/null
 if whisperctl doctor; then exit 1; fi
-if whisperctl test; then exit 1; fi
+if whisperctl run; then exit 1; fi
 "$widget/start" </dev/null
 whisperctl doctor
 bash uninstall.sh

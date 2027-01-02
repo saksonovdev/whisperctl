@@ -41,18 +41,6 @@ with tempfile.TemporaryDirectory() as d, socket.socket() as reserved:
             else:
                 raise AssertionError('bad digest accepted')
         assert before == snapshot()
-        apply(cli,['update','--version',v])
-        assert runpy.run_path(str(root/'whisperctl'))['VERSION'] == v
-        try:
-            apply(cli,['update'])
-        except ValueError as exc:
-            assert 'Concurrent' in str(exc)
-        else:
-            raise AssertionError('stale manager accepted')
-        actual = runpy.run_path(str(root / 'whisperctl'))
-        apply(actual,['rollback'])
-        assert all(p.read_bytes()==b for p,b in before.items())
-        print('PASS: offline release preview, corrupt asset, update and rollback')
 
         from unittest.mock import Mock
         simulated = dict(cli, running=lambda:True, healthy=lambda:True, stop=Mock())
@@ -84,6 +72,8 @@ with tempfile.TemporaryDirectory() as d, socket.socket() as reserved:
                 assert 'in progress' in str(exc)
             else:
                 raise AssertionError('overlapping update admitted')
+        cli['running']()
+        stable = snapshot()
         simulated['command'] = lambda name: None
         with patch.dict(apply.__globals__, stage=Mock(side_effect=OSError(28,'No space'))):
             try:
@@ -105,7 +95,7 @@ with tempfile.TemporaryDirectory() as d, socket.socket() as reserved:
                 assert exc.errno==28
             else:
                 raise AssertionError('expected replacement failure')
-        assert all(p.read_bytes()==b for p,b in before.items())
+        assert snapshot() == stable
         failed = Mock(); failed.poll.return_value=1
         ready = Mock(); ready.poll.return_value=None
         with patch('subprocess.Popen',side_effect=[failed,ready]) as launched:
@@ -116,12 +106,8 @@ with tempfile.TemporaryDirectory() as d, socket.socket() as reserved:
             else:
                 raise AssertionError('expected startup failure')
             assert launched.call_count==2
-        assert all(p.read_bytes()==b for p,b in before.items())
-        print('PASS: stale version, preflight, disk errors, failed activation and automatic rollback')
-        backup = cli['state'] / 'previous-install'
-        def saved():
-            return {p.name:p.read_bytes() for p in backup.iterdir()}
-        prior = saved()
+        assert snapshot() == stable
+        print('PASS: stale version, preflight, disk errors, failed activation and automatic recovery')
         simulated['stop'].reset_mock()
         with patch('os.fsync',side_effect=OSError(28,'Delayed write failure')):
             try:
@@ -131,33 +117,21 @@ with tempfile.TemporaryDirectory() as d, socket.socket() as reserved:
             else:
                 raise AssertionError('ignored snapshot fsync failure')
         simulated['stop'].assert_not_called()
-        original = Path.rename
-        def fail_publish(src, dst):
-            if src.name == 'snapshot' and dst == backup:
-                raise OSError(28, 'backup publication failure')
-            return original(src, dst)
-        with patch.object(Path,'rename',fail_publish):
-            try:
-                apply(cli,['update'])
-            except OSError as exc:
-                assert exc.errno==28
-            else:
-                raise AssertionError('ignored backup publication failure')
-        assert saved()==prior and all(p.read_bytes()==b for p,b in before.items())
-        print('PASS: sync and publication failures preserve prior backup')
+        assert snapshot() == stable
         sync = mod['sync_dir']
         def late_sync(path):
-            if path == cli['state'] and saved() != prior:
+            if path == cli['state']:
                 raise OSError(28, 'late directory flush failure')
             sync(path)
         with patch.dict(apply.__globals__,sync_dir=late_sync):
             try:
-                apply(cli,['update'])
+                apply(simulated,['update'])
             except OSError as exc:
                 assert exc.errno==28
             else:
                 raise AssertionError('ignored late sync failure')
-        assert saved()==prior and all(p.read_bytes()==b for p,b in before.items())
+        simulated['stop'].assert_not_called()
+        assert snapshot() == stable
         child = Mock(); child.poll.return_value=None
         with patch.dict(cli['supervise'].__globals__, command=lambda n:['stub'],
                         note=Mock(side_effect=[OSError(28,'logging failed'),None])), \
@@ -172,65 +146,33 @@ with tempfile.TemporaryDirectory() as d, socket.socket() as reserved:
         child.wait.assert_called_once_with(timeout=8)
         print('PASS: late fsync recovery and child cleanup on startup log failure')
         # A near-match in an otherwise valid script is not an ownership marker.
-        for location, op in ((root, 'update'), (backup, 'rollback')):
-            name = 'whisper-download'
-            path = location / name
-            original_bytes = path.read_bytes()
-            fake = original_bytes.replace(mod['MARK'], b'#' + mod['MARK'], 1)
-            path.write_bytes(fake)
-            if location == backup:
-                manifest = json.loads(prior['index.json'])
-                manifest[name] = hashlib.sha256(fake).hexdigest()
-                encoded = json.dumps(manifest).encode()
-                (backup/'index.json').write_bytes(encoded)
-                (backup/'.whisperctl-v1').write_text(hashlib.sha256(encoded).hexdigest())
-            unchanged = snapshot()
-            try:
-                apply(cli, [op])
-            except ValueError as exc:
-                assert 'Unmanaged' in str(exc), exc
-            else:
-                raise AssertionError(f'partial marker accepted during {op}')
-            assert snapshot() == unchanged
-            path.write_bytes(original_bytes)
-            for filename in ('index.json', '.whisperctl-v1'):
-                (backup/filename).write_bytes(prior[filename])
-        print('PASS: exact marker required in installed and backup commands')
-        foreign = backup / 'unrelated.txt'
-        foreign.write_text('keep')
-        for action in ('update', 'rollback'):
-            unchanged = snapshot()
-            try:
-                apply(cli,[action])
-            except ValueError:
-                pass
-            else:
-                raise AssertionError('foreign data accepted')
-            assert snapshot() == unchanged
-        foreign.unlink()
-        part = json.dumps({'whisperctl':json.loads(prior['index.json'])['whisperctl']}).encode()
-        (backup/'index.json').write_bytes(part)
-        (backup/'.whisperctl-v1').write_text(hashlib.sha256(part).hexdigest())
-        unchanged = snapshot()
-        try:
-            apply(cli,['rollback'])
-        except ValueError as exc:
-            assert 'Incomplete' in str(exc)
-        else:
-            raise AssertionError('partial backup accepted')
-        assert snapshot()==unchanged
-        backup.rename(backup.with_name('invalid-fixture'))
-        backup.mkdir()
-        foreign.write_text('keep')
+        path = root / 'whisper-download'
+        original_bytes = path.read_bytes()
+        path.write_bytes(original_bytes.replace(mod['MARK'], b'#' + mod['MARK'], 1))
         unchanged = snapshot()
         try:
             apply(cli,['update'])
-        except ValueError:
-            pass
+        except ValueError as exc:
+            assert 'Unmanaged' in str(exc), exc
         else:
-            raise AssertionError('unmanaged backup accepted')
-        assert unchanged == snapshot()
-        print('PASS: partial index, unrelated files and unmanaged backup retained')
+            raise AssertionError('partial marker accepted during update')
+        assert snapshot() == unchanged
+        path.write_bytes(original_bytes)
+        print('PASS: exact marker required in installed commands')
+
+        apply(cli,['update','--version',v])
+        assert runpy.run_path(str(root/'whisperctl'))['VERSION'] == v
+        assert not (cli['state'] / 'previous-install').exists()
+        try:
+            apply(cli,['update'])
+        except ValueError as exc:
+            assert 'Concurrent' in str(exc)
+        else:
+            raise AssertionError('stale manager accepted')
+        print('PASS: offline release preview, corrupt asset and update without rollback')
+
+    result = subprocess.run([sys.executable, str(root/'whisperctl'), 'rollback'], capture_output=True)
+    assert result.returncode == 2, result
     helper = root / 'whisper-update'
     original_helper = helper.read_bytes()
     for wrong in ('## installed by whisperctl', '# other\n# installed by whisperctl', '# installed by whis\x00perctl'):

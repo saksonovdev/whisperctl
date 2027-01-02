@@ -41,7 +41,6 @@ commands=(whisperctl whisper-watchdog whisper-download)
 check_state(){
  [[ ! -e $base/forbidden ]] || fail 'forbidden external command or network access'
  cmp "$case_dir/config" "$cfg"
- cmp "$case_dir/boot" "$hook"
  [[ -x $hook && -f $state/enabled && -f $state/paused ]] || fail 'boot or pause state changed'
  cmp "$case_dir/model" "$state/model"
  [[ ! -s $state/events.log ]] || fail 'unexpected supervisor activity'
@@ -50,11 +49,18 @@ check_state(){
 check_commands(){
  local cmd
  for cmd in "${commands[@]}"; do
-  [[ -x $bin/$cmd && ! -L $bin/$cmd ]] || fail "invalid launcher: $cmd"
-  cmp "$case_dir/$cmd" "$bin/$cmd"
+  cmp "$case_dir/$cmd" "$bin/$cmd" || fail "changed launcher: $cmd"
  done
 }
 upgrade(){ (cd "$root" && bash install.sh --upgrade); }
+expected_version=$(python3 - "$root/bin/whisperctl" <<'PY'
+import ast, sys
+from pathlib import Path
+tree = ast.parse(Path(sys.argv[1]).read_text())
+print(next(node.value.value for node in tree.body
+           if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', None) == 'VERSION'))
+PY
+)
 
 for tag in v0.1.0 v0.2.0; do
  echo "Testing migration from $tag"
@@ -78,38 +84,32 @@ for tag in v0.1.0 v0.2.0; do
  cp "$state/model" model
  cp "$cfg" config
  cp "$hook" boot
+ sed 's/ auto$/ boot/' "$hook" > boot.expected
  for cmd in "${commands[@]}"; do cp "$bin/$cmd" "$cmd"; done
- before=$("$bin/whisperctl" status)
+ "$bin/whisperctl" status >/dev/null
  check_state
+ cmp "$case_dir/boot" "$hook"
+
+ # A failed migration must not partially swap earlier launchers.
+ printf '#!/bin/sh\n# foreign command\nexit 42\n' > "$bin/whisper-download"
+ if upgrade; then fail 'upgrade accepted a foreign command'; fi
+ for cmd in whisperctl whisper-watchdog; do
+  cmp "$case_dir/$cmd" "$bin/$cmd" || fail "partially changed launcher: $cmd"
+ done
+ if cmp -s "$case_dir/whisper-download" "$bin/whisper-download"; then fail 'foreign launcher replaced'; fi
+ check_state
+ cp "$case_dir/whisper-download" "$bin/whisper-download"
+ check_commands
+
  upgrade
  check_state
+ cmp "$case_dir/boot.expected" "$hook"
+ grep -qx 'exec ".*/whisperctl" boot' "$hook" || fail 'boot hook was not migrated'
  cli=$PREFIX/bin/whisperctl
+ [[ -x $PREFIX/bin/whisper-update ]] || fail 'missing update helper'
  "$cli" version --json | python3 -c 'import json, sys
-if json.load(sys.stdin)["version"] != "v0.2.3": sys.exit("wrong migrated version")'
- if "$cli" update --help | grep -- '--rollback' >/dev/null; then
-  "$cli" update --rollback
- else
-  "$cli" rollback
- fi
- check_commands
- # The restored v0.1.0 / v0.2.0 CLI supports only plain-text status.
- restored=$("$cli" status)
- [[ $restored == "$before" ]] || fail 'service status changed after rollback'
- for field in watchdog=False enabled=True paused=True model=turbo; do
-  [[ " $restored " == *" $field "* ]] || fail "missing $field after rollback"
- done
- check_state
- # Neither legacy CLI supports update. Check parsing, not a live release query.
- "$cli" models > /dev/null
- if "$cli" update > legacy.log 2>&1; then fail 'legacy update unexpectedly accepted'; else
-  [[ $? == 2 ]] || fail 'expected legacy argument parser rejection'
- fi
-
- # Replace the last launcher: a failed upgrade must not partially swap earlier ones.
- printf '#!/bin/sh\n# foreign command\nexit 42\n' > whisper-download
- cp whisper-download "$bin/whisper-download"
- if upgrade; then fail 'upgrade accepted a foreign command'; fi
- check_commands
+if json.load(sys.stdin)["version"] != "'"$expected_version"'": sys.exit("wrong migrated version")'
+ "$cli" model | grep '^small ' >/dev/null || fail 'model catalog unavailable after migration'
  check_state
  echo "$tag: OK"
 done
