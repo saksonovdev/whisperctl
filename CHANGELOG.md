@@ -1,5 +1,9 @@
-# Unreleased
+# 0.3.0 · 2027-01-02
 
+- Rework the CLI around subcommands: rename `test` to `run` and `auto` to `boot`, remove `health`, `download`, `models` and `rollback`, add `status --check` and `logs -f`.
+- Add all 33 official whisper.cpp ggml model files with pinned SHA-256, sizes and `.en` handling; `model --download` checks free space and does not change selection.
+- Add safe `whisperctl uninstall` and `uninstall --purge --yes` for clean reinstall; remove `previous-install` snapshots while keeping automatic recovery for failed updates.
+- Migrate owned v0.1.0/v0.2.0 Termux:Boot hooks to `boot`; v0.2.3 users rerun `bash install.sh --boot`. Existing Termux:Widget shortcuts and `uninstall.sh` remain compatible.
 - Add optional [Termux:Widget controls](docs/termux.md#termuxwidget) for an installed `whisperctl`. Start, check, restart or stop the managed server from the Android home screen.
 
 # 0.2.3 · 2027-01-01

@@ -81,7 +81,7 @@ def snapshot():
 
 def run(*args, expected=0, **extra):
     before = snapshot()
-    proc = subprocess.run([cli, 'test', *args], env=dict(env, **extra), capture_output=True,
+    proc = subprocess.run([cli, 'run', *args], env=dict(env, **extra), capture_output=True,
                           text=True, timeout=6)
     assert proc.returncode == expected, (args, proc)
     assert 'Traceback' not in proc.stderr and 'PRIVATE' not in proc.stderr, proc
@@ -110,7 +110,7 @@ with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(('127.0.0.1', 0),
                    env=env, check=True)
     config = home / '.config/whisperctl/whisper.conf'
     config.write_text(f'WHISPER_PORT={server.server_port}\nWHISPER_LANG=ru\n')
-    assert 'whisperctl test /path' in run(expected=1)
+    assert 'whisperctl run /path' in run(expected=1)
     wav = home / 'whisper.cpp/samples/jfk.wav'
     wav.parent.mkdir(parents=True)
     wav.write_bytes(sample())

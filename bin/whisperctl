@@ -1,17 +1,27 @@
 #!/usr/bin/env python3
 """Manage a private whisper.cpp supervisor. Only its own child is controlled."""
 import argparse
+import ast
 import fcntl
+import hashlib
 import json
 import os
-from pathlib import Path
+import shlex
+import shutil
+import stat
 import subprocess
 import sys
 import time
 import urllib.request
+from pathlib import Path
 
-VERSION = 'v0.2.3'
+VERSION = 'v0.3.0'
 ENGINE = 'c331e9ca30b539cb5104150cabd654b6d6cd011c'
+MARK = b'# installed by whisperctl\n'
+LAUNCHERS = ('whisperctl', 'whisper-watchdog', 'whisper-download', 'whisper-update')
+WIDGET_ACTIONS = ('start', 'status', 'restart', 'stop')
+STATE_ENTRIES = {'control.lock', 'supervisor.lock', 'events.log', 'events.old',
+                 'model', 'model.new', 'enabled', 'paused', 'engine-revision'}
 
 os.umask(0o077)
 home = Path.home()
@@ -30,7 +40,34 @@ model_dir = Path(os.getenv('WHISPER_MODELS', home / '.cache/whisper-models')).ex
 os.environ['WHISPER_MODELS'] = str(model_dir)
 state = Path(os.getenv('WHISPER_STATE', home / '.whisper-watchdog'))
 
-models = {'small': 'ggml-small-q5_1.bin', 'turbo': 'ggml-large-v3-turbo-q5_0.bin'}
+
+def load_catalog():
+    helper = Path(__file__).resolve().with_name('whisper-download')
+    if helper.is_symlink() or not helper.is_file():
+        return {}
+    try:
+        tree = ast.parse(helper.read_text())
+        catalog = {}
+        for node in tree.body:
+            if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+                continue
+            target = node.targets[0]
+            if isinstance(target, ast.Name) and target.id == 'MODELS':
+                catalog = ast.literal_eval(node.value)
+            elif (isinstance(target, ast.Subscript) and isinstance(target.value, ast.Name)
+                  and target.value.id == 'MODELS' and isinstance(node.value, ast.Subscript)
+                  and isinstance(node.value.value, ast.Name) and node.value.value.id == 'MODELS'):
+                key = ast.literal_eval(target.slice)
+                alias = ast.literal_eval(node.value.slice)
+                if key in catalog or alias in catalog:
+                    catalog[key] = catalog[alias]
+        return catalog if isinstance(catalog, dict) else {}
+    except (OSError, SyntaxError, ValueError, TypeError, KeyError):
+        return {}
+
+
+MODELS = load_catalog()
+models = {name: item[0] for name, item in MODELS.items()}
 try:
     port = int(os.getenv('WHISPER_PORT', '18765'))
     threads = int(os.getenv('WHISPER_THREADS', '6'))
@@ -62,15 +99,16 @@ def verified(name):
 
 def command(name):
     if name not in models:
-        sys.exit('Unknown model; select small or turbo')
+        sys.exit('Unknown model; run whisperctl model to list models')
     model = model_dir / models[name]
     if not server.is_file() or not os.access(server, os.X_OK) or not model.is_file():
         raise SystemExit(f'Check executable {server} and model {model}')
     if not verified(name):
         sys.exit('Model verification failed; refusing to run')
+    language = 'en' if MODELS[name][3] else os.getenv('WHISPER_LANG', 'ru')
     return [str(server), '--host', '127.0.0.1', '--port', str(port),
             '--inference-path', '/v1/audio/transcriptions', '-m', str(model),
-            '-l', os.getenv('WHISPER_LANG', 'ru'), '-t', os.getenv('WHISPER_THREADS', '6')]
+            '-l', language, '-t', os.getenv('WHISPER_THREADS', '6')]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -220,7 +258,7 @@ def read_wav(path):
                 sys.exit('Expected a regular WAV file')
             audio = stream.read(limit + 1)
     except (OSError, RuntimeError):
-        sys.exit('Cannot read WAV. Check ~/whisper.cpp/samples/jfk.wav or run whisperctl test /path/to/sample.wav')
+        sys.exit('Cannot read WAV. Check ~/whisper.cpp/samples/jfk.wav or run whisperctl run /path/to/sample.wav')
     if len(audio) > limit:
         sys.exit('WAV exceeds the 8 MiB limit')
     try:
@@ -285,16 +323,7 @@ def transcribe(audio, language, timeout):
     sys.exit('No recognized text in transcription response')
 
 
-def test_wav(argv):
-    parser = argparse.ArgumentParser(
-        prog='whisperctl test', description='Transcribe a local WAV on the configured loopback port.')
-    parser.add_argument('wav', nargs='?', type=Path, metavar='WAV',
-                        help='mono 16 kHz 16-bit PCM, up to 8 MiB; auto-detect language for an explicit file '
-                             '(default: ~/whisper.cpp/samples/jfk.wav, English)')
-    parser.add_argument('--timeout', type=int, default=120, help='request deadline in seconds (1-600, default: 120)')
-    args = parser.parse_args(argv)
-    if not 1 <= args.timeout <= 600:
-        parser.error('--timeout must be between 1 and 600 seconds')
+def test_wav(args):
     audio = read_wav(args.wav or home / 'whisper.cpp/samples/jfk.wav')
     print(transcribe(audio, 'auto' if args.wav else 'en', args.timeout))
 
@@ -312,71 +341,470 @@ def engine_revision():
         return None
 
 
-def main():
-    if sys.argv[1:2] == ['test']:
-        return test_wav(sys.argv[2:])
-    if sys.argv[1:2] in (['update'], ['rollback'], ['migrate']):
+def model_list():
+    if not MODELS:
+        sys.exit('Model catalog is unavailable')
+    selected_name = selected()
+    for name in sorted(MODELS):
+        filename, _, size, english = MODELS[name]
+        path = model_dir / filename
+        flags = []
+        if name == selected_name:
+            flags.append('selected')
+        flags.append('downloaded' if path.is_file() else 'missing')
+        if english:
+            flags.append('english-only')
+        print(f'{name:26} {size // (1024 * 1024):5} MiB  {" ".join(flags)}')
+
+
+def download_model(name):
+    helper = Path(__file__).resolve().with_name('whisper-download')
+    if helper.is_symlink() or not helper.is_file():
+        sys.exit('Missing or unsafe download helper')
+    return subprocess.call([sys.executable, str(helper), name])
+
+
+def logs_command(follow):
+    if not follow:
+        print(logs.read_text()[-4000:] if logs.exists() else 'No events')
+        return 0
+    current = None
+    inode = None
+    offset = 0
+    try:
+        while True:
+            try:
+                info = logs.stat()
+            except FileNotFoundError:
+                info = None
+            if info is None:
+                if current:
+                    current.close()
+                    current = None
+                inode = None
+                offset = 0
+                time.sleep(0.5)
+                continue
+            if current is None or info.st_ino != inode or info.st_size < offset:
+                if current:
+                    current.close()
+                current = logs.open('rb')
+                inode = info.st_ino
+                start = max(0, info.st_size - 4000)
+                current.seek(start)
+                offset = start
+            chunk = current.read()
+            if chunk:
+                sys.stdout.buffer.write(chunk)
+                sys.stdout.buffer.flush()
+                offset += len(chunk)
+                continue
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if current:
+            current.close()
+
+
+def widget_shortcut(prefix, action):
+    return f'''#!{prefix}/bin/sh
+# installed by whisperctl
+printf '%s\\n' 'whisperctl {action}'
+{shlex.quote(str(prefix / 'bin/whisperctl'))} {action} || exit "$?"
+if [ -t 0 ]; then
+    printf '\\n[Enter] '
+    IFS= read -r _ || :
+fi
+'''.encode()
+
+
+def managed_file(path):
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        with path.open('rb') as stream:
+            first = stream.readline(4096)
+            return (first.startswith(b'#!') and first.endswith(b'\n')
+                    and stream.readline(4096) == MARK)
+    except OSError:
+        return False
+
+
+def remove_managed_path(path, label=None):
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode) or not managed_file(path):
+        print(f'Kept unmanaged or linked {label or "file"}: {path}', file=sys.stderr)
+        return False
+    path.unlink()
+    return True
+
+
+def remove_widget_shortcuts(prefix, home):
+    fds = []
+    parent = None
+    try:
+        for part in (home, '.shortcuts', 'whisperctl'):
+            try:
+                fd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            except FileNotFoundError:
+                return
+            except OSError as exc:
+                print(f'Kept Termux:Widget shortcuts: {exc}', file=sys.stderr)
+                return
+            fds.append(fd)
+            parent = fd
         try:
-            helper = Path(__file__).resolve().with_name('whisper-update')
-            if helper.is_symlink() or not helper.is_file():
-                sys.exit('Missing or unsafe update helper')
-            raw = helper.read_bytes()
-            if not raw.startswith(b'#!') or not raw.partition(b'\n')[2].startswith(b'# installed by whisperctl\n'):
-                sys.exit('Unmanaged update helper')
-            module = {'__name__': 'whisper_update', '__file__': str(helper)}
-            exec(compile(raw, str(helper), 'exec'), module)
-            return module['upgrade'](globals(), sys.argv[1:])
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
-            sys.exit(f'Update failed: {err}')
-    parser = argparse.ArgumentParser(epilog='Also: test [WAV] [--timeout SECONDS], update [--check | --dry-run] '
-                                    '[--version vX.Y.Z] [--all | --engine], rollback')
-    parser.add_argument('action', nargs='?', default='status', choices=
-                        'version start stop restart status doctor health logs model models download enable disable auto watch'.split())
-    parser.add_argument('name', nargs='?', choices=models)
-    parser.add_argument('--json', action='store_true')
+            fcntl.flock(parent, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            print(f'Kept Termux:Widget shortcuts: {exc}', file=sys.stderr)
+            return
+        for action in WIDGET_ACTIONS:
+            expected = widget_shortcut(prefix, action)
+            try:
+                info = os.stat(action, dir_fd=parent, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o700:
+                print(f'Kept modified or unrelated shortcut: {action}', file=sys.stderr)
+                continue
+            try:
+                fd = os.open(action, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            except OSError:
+                print(f'Kept modified or unrelated shortcut: {action}', file=sys.stderr)
+                continue
+            with os.fdopen(fd, 'rb') as stream:
+                if (not os.path.samestat(info, os.fstat(stream.fileno()))
+                        or stream.read(len(expected) + 1) != expected):
+                    print(f'Kept modified or unrelated shortcut: {action}', file=sys.stderr)
+                    continue
+                try:
+                    if not os.path.samestat(os.fstat(stream.fileno()),
+                                            os.stat(action, dir_fd=parent, follow_symlinks=False)):
+                        print(f'Kept modified or unrelated shortcut: {action}', file=sys.stderr)
+                        continue
+                    os.unlink(action, dir_fd=parent)
+                except FileNotFoundError:
+                    pass
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+def remove_regular(path, label=None):
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode):
+        print(f'Kept non-regular {label or "path"}: {path}', file=sys.stderr)
+        return False
+    try:
+        path.unlink()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def valid_backup(folder):
+    try:
+        if folder.is_symlink() or not folder.is_dir():
+            return False
+        marker, index = folder / '.whisperctl-v1', folder / 'index.json'
+        if (marker.is_symlink() or index.is_symlink()
+                or not marker.is_file() or not index.is_file()):
+            return False
+        encoded = index.read_bytes()
+        if marker.read_bytes() != hashlib.sha256(encoded).hexdigest().encode():
+            return False
+        data = json.loads(encoded)
+        if not isinstance(data, dict) or not set(data) <= set(LAUNCHERS) | {'engine', 'revision'}:
+            return False
+        expected = {'index.json', '.whisperctl-v1'} | {k for k, v in data.items() if v is not None}
+        entries = list(folder.iterdir())
+        if {p.name for p in entries} != expected:
+            return False
+        return all(not p.is_symlink() and p.is_file() for p in entries)
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def remove_state_dir():
+    try:
+        info = os.lstat(state)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISDIR(info.st_mode):
+        print(f'Kept non-directory state path: {state}', file=sys.stderr)
+        return
+    for name in sorted(STATE_ENTRIES):
+        remove_regular(state / name)
+    backup = state / 'previous-install'
+    if backup.exists() or backup.is_symlink():
+        if valid_backup(backup):
+            for entry in backup.iterdir():
+                entry.unlink()
+            backup.rmdir()
+        else:
+            print(f'Kept unrecognized backup: {backup}', file=sys.stderr)
+    try:
+        state.rmdir()
+    except OSError:
+        print(f'Kept remaining state files in {state}', file=sys.stderr)
+
+
+def remove_config_file():
+    remove_regular(config, 'config')
+    parent = config.parent
+    try:
+        if (not parent.is_symlink() and parent.is_dir() and parent.name == 'whisperctl'
+                and not any(parent.iterdir())):
+            parent.rmdir()
+    except OSError:
+        pass
+
+
+def remove_models():
+    if os.path.lexists(model_dir) and (model_dir.is_symlink() or not model_dir.is_dir()):
+        print(f'Kept non-directory model path: {model_dir}', file=sys.stderr)
+        return
+    if not model_dir.is_dir():
+        return
+    filenames = {entry[0] for entry in MODELS.values()} or {
+        'ggml-small-q5_1.bin', 'ggml-large-v3-turbo-q5_0.bin'}
+    for filename in sorted(filenames):
+        remove_regular(model_dir / filename, 'model file')
+        remove_regular(model_dir / (filename + '.lock'), 'model lock')
+    try:
+        model_dir.rmdir()
+    except OSError:
+        print(f'Kept remaining files in {model_dir}', file=sys.stderr)
+
+
+def remove_widget_copy():
+    path = home / 'widget.py'
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode):
+        print(f'Kept non-regular widget helper: {path}', file=sys.stderr)
+        return
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, 'rb') as stream:
+            first = stream.readline(256)
+    except OSError:
+        print(f'Kept unreadable widget helper: {path}', file=sys.stderr)
+        return
+    if first.rstrip(b'\n') != b'# whisperctl: Termux:Widget helper':
+        print(f'Kept unmanaged widget helper: {path}', file=sys.stderr)
+        return
+    path.unlink()
+
+
+def remove_source():
+    source = home / 'whisper.cpp'
+    if not os.path.lexists(source):
+        return
+    default_engine = home / 'whisper.cpp/build/bin/whisper-server'
+    if server != default_engine:
+        print(f'Kept custom engine and source: {source}', file=sys.stderr)
+        return
+    try:
+        info = os.lstat(source)
+    except OSError:
+        return
+    if not stat.S_ISDIR(info.st_mode):
+        print(f'Kept non-directory source path: {source}', file=sys.stderr)
+        return
+    try:
+        url = subprocess.check_output(
+            ['git', '-C', str(source), 'config', '--get', 'remote.origin.url'],
+            stderr=subprocess.DEVNULL, text=True, timeout=4).strip()
+    except (OSError, subprocess.SubprocessError):
+        print(f'Kept unrecognized whisper.cpp source: {source}', file=sys.stderr)
+        return
+    if url.rstrip('/') not in ('https://github.com/ggml-org/whisper.cpp.git',
+                               'https://github.com/ggml-org/whisper.cpp',
+                               'git@github.com:ggml-org/whisper.cpp.git'):
+        print(f'Kept unrecognized whisper.cpp source: {source}', file=sys.stderr)
+        return
+    shutil.rmtree(source)
+
+
+def uninstall_command(args):
+    prefix_env = os.environ.get('PREFIX', '')
+    home_env = os.environ.get('HOME', '')
+    if not prefix_env or not Path(prefix_env).is_absolute() or not home_env or not Path(home_env).is_absolute():
+        sys.exit('Run uninstall from Termux with absolute HOME and PREFIX')
+    prefix = Path(prefix_env)
+    home_path = Path(home_env)
+    installed = Path(__file__).resolve()
+    if installed.parent != (prefix / 'bin').resolve():
+        sys.exit('Run the installed whisperctl to uninstall')
+    if args.yes and not args.purge:
+        sys.exit('--yes requires --purge')
+    if args.purge and not args.yes:
+        if not sys.stdin.isatty():
+            sys.exit('Refusing --purge without --yes in a non-interactive session')
+        print('This removes models, configuration, state/logs, whisper.cpp and marked ~/widget.py.')
+        answer = input("Type 'yes' to continue: ").strip().lower()
+        if answer not in ('y', 'yes'):
+            print('Cancelled.')
+            return 1
+    lock = None
+    try:
+        try:
+            state_info = os.lstat(state)
+        except FileNotFoundError:
+            state_info = None
+        if state_info is not None and stat.S_ISDIR(state_info.st_mode):
+            lock = acquire('control.lock')
+            if lock is None:
+                sys.exit('Another command is in progress')
+            (state / 'enabled').unlink(missing_ok=True)
+            stop()
+        remove_widget_shortcuts(prefix, home_path)
+        remove_managed_path(home_path / '.termux/boot/90-whisperctl', 'boot hook')
+        for name in ('whisper-watchdog', 'whisper-download', 'whisper-update'):
+            remove_managed_path(prefix / 'bin' / name, 'command')
+        if args.purge:
+            if lock:
+                lock.close()
+                lock = None
+            remove_state_dir()
+            remove_config_file()
+            remove_models()
+            remove_source()
+            remove_widget_copy()
+        remove_managed_path(prefix / 'bin/whisperctl', 'command')
+    finally:
+        if lock:
+            lock.close()
+    if args.purge:
+        print('Removed the whisperctl installation and purgeable data.')
+        print('Install the desired version: git clone --branch vX.Y.Z --depth 1 '
+              'https://github.com/saksonovdev/whisperctl.git && cd whisperctl && bash install.sh --start')
+    else:
+        print('Removed whisperctl commands, boot hook and unchanged Termux:Widget shortcuts.')
+        print('Kept models, configuration, state and whisper.cpp.')
+    return 0
+
+
+def run_update_helper(argv):
+    try:
+        helper = Path(__file__).resolve().with_name('whisper-update')
+        if helper.is_symlink() or not helper.is_file():
+            sys.exit('Missing or unsafe update helper')
+        raw = helper.read_bytes()
+        if not raw.startswith(b'#!') or not raw.partition(b'\n')[2].startswith(MARK):
+            sys.exit('Unmanaged update helper')
+        module = {'__name__': 'whisper_update', '__file__': str(helper)}
+        exec(compile(raw, str(helper), 'exec'), module)
+        return module['upgrade'](globals(), argv)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as err:
+        sys.exit(f'Update failed: {err}')
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog='whisperctl', description=__doc__)
+    sub = parser.add_subparsers(dest='command', metavar='COMMAND')
+    status = sub.add_parser('status', help='show service and model status')
+    group = status.add_mutually_exclusive_group()
+    group.add_argument('--json', action='store_true', help='print JSON')
+    group.add_argument('--check', action='store_true', help='exit 0 only when watchdog and health are ready')
+    version = sub.add_parser('version', help='show manager and engine revisions')
+    version.add_argument('--json', action='store_true', help='print JSON')
+    for name in ('start', 'stop', 'restart', 'enable', 'disable', 'boot'):
+        sub.add_parser(name, help={'start': 'start the managed server',
+                                   'stop': 'stop the server and pause automatic starts',
+                                   'restart': 'restart the managed server',
+                                   'enable': 'start and enable automatic boot',
+                                   'disable': 'disable automatic boot without stopping',
+                                   'boot': 'start only when enabled and not paused'}[name])
+    model = sub.add_parser('model', help='list, select or download models')
+    model.add_argument('name', nargs='?', choices=sorted(models))
+    model.add_argument('--download', action='store_true', help='download and verify only')
+    sub.add_parser('doctor', help='check executable, model, supervisor and health')
+    run = sub.add_parser('run', help='transcribe a local WAV on the configured loopback port')
+    run.add_argument('wav', nargs='?', type=Path, metavar='WAV',
+                     help='mono 16 kHz 16-bit PCM, up to 8 MiB; auto-detect language for an explicit file '
+                          '(default: ~/whisper.cpp/samples/jfk.wav, English)')
+    run.add_argument('--timeout', type=int, default=120, help='request deadline in seconds (1-600, default: 120)')
+    logs_parser = sub.add_parser('logs', help='show service events')
+    logs_parser.add_argument('-f', '--follow', action='store_true', help='follow log output')
+    update = sub.add_parser('update', help='check or install a release')
+    mode = update.add_mutually_exclusive_group()
+    mode.add_argument('--check', action='store_true')
+    mode.add_argument('--dry-run', action='store_true')
+    update.add_argument('--version')
+    which = update.add_mutually_exclusive_group()
+    which.add_argument('--all', action='store_true')
+    which.add_argument('--engine', action='store_true')
+    update.add_argument('--json', action='store_true')
+    uninstall = sub.add_parser('uninstall', help='stop and remove this installation')
+    uninstall.add_argument('--purge', action='store_true', help='also remove models, config, state and whisper.cpp')
+    uninstall.add_argument('--yes', action='store_true', help='skip --purge confirmation')
+    return parser
+
+
+def main():
+    if sys.argv[1:2] == ['watch']:
+        if len(sys.argv) != 2:
+            sys.exit('Unexpected options')
+        return supervise()
+    if sys.argv[1:2] == ['migrate']:
+        if len(sys.argv) != 2:
+            sys.exit('Unexpected options')
+        return run_update_helper(['migrate'])
+    parser = build_parser()
     args = parser.parse_args()
-    op = args.action
-    if args.name and op not in ('download', 'model'):
-        parser.error('unexpected model argument')
-    if args.json and op not in ('status', 'version'):
-        parser.error('--json only supports status and version')
-    if op in ('version', 'status'):
-        data = dict(version=VERSION, engine_source=engine_revision(), engine_pin=ENGINE)
-        if op == 'status':
+    cmd = args.command or 'status'
+    if cmd in ('status', 'version'):
+        data = {'version': VERSION, 'engine_source': engine_revision(), 'engine_pin': ENGINE}
+        if cmd == 'status':
             data.update(model=selected(), threads=threads, language=os.getenv('WHISPER_LANG', 'ru'),
                         port=port, watchdog=(state / 'supervisor.lock').exists() and running(), healthy=healthy(),
                         enabled=(state / 'enabled').exists(), paused=(state / 'paused').exists())
-        print(json.dumps(data) if args.json else 'whisperctl ' + VERSION + '\n' + '\n'.join(
-            f'{key:15} {val}' for key,val in data.items() if key != 'version'))
-        return
-    if op == "doctor":
+            if getattr(args, 'check', False):
+                return 0 if data['watchdog'] and data['healthy'] else 1
+        print(json.dumps(data) if getattr(args, 'json', False) else 'whisperctl ' + VERSION + '\n' + '\n'.join(
+            f'{key:15} {val}' for key, val in data.items() if key != 'version'))
+        return 0
+    if cmd == 'doctor':
         sys.exit(doctor())
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if op == 'download':
+    if cmd == 'run':
+        if not 1 <= args.timeout <= 600:
+            parser.error('--timeout must be between 1 and 600 seconds')
+        return test_wav(args) or 0
+    if cmd == 'logs':
+        return logs_command(args.follow)
+    if cmd == 'uninstall':
+        return uninstall_command(args)
+    if cmd == 'update':
+        return run_update_helper(['update'] + sys.argv[2:])
+    if cmd == 'model' and args.name is None and not args.download:
+        return model_list() or 0
+    if cmd == 'model' and args.download:
         if not args.name:
-            parser.error('specify small or turbo')
-        sys.exit(subprocess.call([sys.executable, str(Path(__file__).resolve().with_name('whisper-download')), args.name]))
-    if op == 'watch':
-        return supervise()
-    if op == 'logs':
-        return print(logs.read_text()[-4000:] if logs.exists() else 'No events')
-    if op == 'models':
-        return print(json.dumps(models, indent=2))
-    if op == 'health':
-        sys.exit(0 if healthy() else 1)
+            parser.error('specify a model name for --download')
+        return download_model(args.name)
+    state.mkdir(mode=0o700, parents=True, exist_ok=True)
     control = acquire('control.lock')
     if not control:
         sys.exit('Another command is in progress')
     enabled = state / 'enabled'
-    if op == 'disable':
+    if cmd == 'disable':
         enabled.unlink(missing_ok=True)
-    if op == 'restart':
+    if cmd == 'restart':
         command(selected())
-    if op == 'auto' and (not enabled.exists() or (state / 'paused').exists()):
-        return
-    if op == 'model':
-        if not args.name:
-            parser.error('specify small or turbo')
+    if cmd == 'boot' and (not enabled.exists() or (state / 'paused').exists()):
+        return 0
+    if cmd == 'model':
         command(args.name)
         resume = running()
         if resume:
@@ -386,15 +814,16 @@ def main():
         tmp.replace(state / 'model')
         if resume:
             start()
-    if op in ('stop', 'restart'):
+    if cmd in ('stop', 'restart'):
         stop()
-    if op in ('start', 'restart', 'auto', 'enable'):
+    if cmd in ('start', 'restart', 'boot', 'enable'):
         start()
-    if op == 'enable':
+    if cmd == 'enable':
         enabled.touch()
     print(f'watchdog={running()} healthy={healthy()} model={selected()} '
           f'enabled={enabled.exists()} paused={(state / "paused").exists()} port={port}')
+    return 0
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

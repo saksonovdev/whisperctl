@@ -71,7 +71,7 @@ done
 if [[ -n $model ]]; then "$bin/whisperctl" download "$model"; fi
 if [[ $boot = yes ]]; then
  mkdir -p "$(dirname "$hook")"
- printf '#!%s\n# installed by whisperctl\nexec "%s/whisperctl" auto\n' "$shell" "$bin" > "$hook"
+ printf '#!%s\n# installed by whisperctl\nexec "%s/whisperctl" boot\n' "$shell" "$bin" > "$hook"
  chmod 700 "$hook"
 fi
 if [[ $start = yes ]]; then

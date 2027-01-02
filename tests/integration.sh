@@ -37,9 +37,9 @@ widget=$HOME/.shortcuts/whisperctl
 python3 scripts/widget.py install
 test ! -e "$HOME/.whisper-watchdog"
 if [[ ${1:-} == --real ]]; then
- whisperctl download small; whisperctl download turbo
+ whisperctl model --download small; whisperctl model --download turbo
 else
- if whisperctl download small || whisperctl start || "$widget/start" </dev/null || whisperctl doctor; then exit 1; fi
+ if whisperctl model --download small || whisperctl start || "$widget/start" </dev/null || whisperctl doctor; then exit 1; fi
  if whisperctl doctor turbo || bash install.sh --no-download --small --no-packages --no-build; then exit 1; fi
  # Only the disposable installed test copy trusts synthetic fixture bytes.
  python3 - "$PREFIX/bin/whisper-download" <<'PYFIX'
@@ -61,25 +61,26 @@ events=$(whisperctl logs)
 test "$events" = "$(whisperctl logs)"
 "$widget/status" </dev/null | grep -E '^healthy +True$' >/dev/null
 if bash install.sh --no-packages --no-build --start; then exit 1; fi
-whisperctl health
+whisperctl status --check
 whisperctl enable
 whisperctl doctor
-whisperctl health
+whisperctl status --check
 whisperctl model turbo
-whisperctl health
+whisperctl status --check
 whisperctl model small
 events=$(whisperctl logs)
 "$widget/restart" </dev/null
 test "$events" != "$(whisperctl logs)"
-whisperctl health
+whisperctl status --check
 python3 scripts/widget.py remove
-whisperctl health
+whisperctl status --check
 python3 scripts/widget.py install
 "$widget/stop" </dev/null
 "$widget/status" </dev/null | grep -E '^paused +True$' >/dev/null
 bash "$HOME/.termux/boot/90-whisperctl"
-if whisperctl health; then exit 1; fi
+if whisperctl status --check; then exit 1; fi
 whisperctl logs
+whisperctl model | grep '^small ' >/dev/null
 bash uninstall.sh
 trap - EXIT
 test ! -e "$PREFIX/bin/whisperctl"

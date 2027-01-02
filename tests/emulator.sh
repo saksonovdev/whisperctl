@@ -75,54 +75,53 @@ for ext in SSE42 AVX AVX2 BMI2 FMA F16C; do
  echo "set(GGML_$ext $value CACHE BOOL \"AVD CPU\")" >> "$CMAKE_TOOLCHAIN_FILE"
 done
 bash install.sh --start --boot </dev/null
-whisperctl test | grep -iw country >/dev/null
-echo 'Verified: fresh x86_64 Termux install, model and whisperctl test (bundled WAV)'
+whisperctl run | grep -iw country >/dev/null
+echo 'Verified: fresh x86_64 Termux install, model and whisperctl run (bundled WAV)'
 widget=$HOME/.shortcuts/whisperctl
 test ! -e "$widget"
 python3 scripts/widget.py install
 "$widget/status" </dev/null | grep -E '^healthy +True$' >/dev/null
 "$widget/stop" </dev/null
-if whisperctl health; then exit 1; fi
+if whisperctl status --check; then exit 1; fi
 "$widget/start" </dev/null
 "$widget/restart" </dev/null
 whisperctl doctor
-bash uninstall.sh
+whisperctl uninstall
 for action in start stop restart status; do test ! -e "$widget/$action"; done
-echo 'Verified: Termux:Widget scripts against the managed server, including removal'
+for f in "$PREFIX"/bin/whisper{ctl,-download,-watchdog,-update}; do test ! -e "$f"; done
+test -f "$HOME/.config/whisperctl/whisper.conf"
+test -d "$HOME/whisper.cpp"
+echo 'Verified: Termux:Widget scripts and safe whisperctl uninstall on Android'
 # Use the freshly compiled engine and verified weights, never an old network installer.
 bash "$HOME/legacy/install.sh" --no-build --no-download --no-packages --boot
 whisperctl enable
-whisperctl health
+whisperctl status --check
 cp "$HOME/.config/whisperctl/whisper.conf" "$HOME/config.before"
 bash install.sh --upgrade
 whisperctl doctor
-whisperctl rollback
-whisperctl health
-test ! -e "$PREFIX/bin/whisper-update"
-bash install.sh --upgrade
+whisperctl status --check
+grep -qx 'exec ".*/whisperctl" boot' "$HOME/.termux/boot/90-whisperctl"
 cmp "$HOME/config.before" "$HOME/.config/whisperctl/whisper.conf"
 whisperctl version --json
 whisperctl status --json | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(not (s["enabled"] and s["healthy"] and s["watchdog"]))'
-echo 'Verified: running v0.1.0 migration and rollback'
+echo 'Verified: running v0.1.0 migration'
 bash uninstall.sh
 bash "$HOME/legacy2/install.sh" --no-build --no-download --no-packages --boot
 whisperctl enable
-whisperctl health
+whisperctl status --check
 bash install.sh --upgrade
 whisperctl doctor
-whisperctl rollback
-whisperctl health
-test ! -e "$PREFIX/bin/whisper-update"
-bash install.sh --upgrade
+whisperctl status --check
+grep -qx 'exec ".*/whisperctl" boot' "$HOME/.termux/boot/90-whisperctl"
 cmp "$HOME/config.before" "$HOME/.config/whisperctl/whisper.conf"
-echo 'Verified: running v0.2.0 migration and rollback'
+echo 'Verified: running v0.2.0 migration'
 whisperctl doctor
 sed -i 's/^WHISPER_THREADS=.*/WHISPER_THREADS=2/' "$HOME/.config/whisperctl/whisper.conf"
 test -x "$HOME/.termux/boot/90-whisperctl"
 printf 'Guest CPUs: '; nproc
-whisperctl test "$HOME/whisper.cpp/samples/jfk.wav" --timeout 600 | grep -iw country >/dev/null
+whisperctl run "$HOME/whisper.cpp/samples/jfk.wav" --timeout 600 | grep -iw country >/dev/null
 echo 'Verified: explicit WAV path after migration'
-whisperctl health
+whisperctl status --check
 GUEST
 
 # Only a disposable, explicitly selected GitHub AVD may cross this boundary.
@@ -143,10 +142,10 @@ done
 adb shell wm dismiss-keyguard
 # No manual start, no synthetic broadcast and no manual hook invocation.
 for _ in {1..60}; do
- if termux 'whisperctl health'; then break; fi
+ if termux 'whisperctl status --check'; then break; fi
  sleep 3
 done
-termux 'whisperctl doctor && whisperctl health'
+termux 'whisperctl doctor && whisperctl status --check'
 echo "Verified: Termux:Boot restored managed service ($before -> $after)"
 
 # Opt-in only: normal PR and push checks must work before the tag exists.
@@ -163,22 +162,16 @@ bash "$HOME/previous/install.sh" --no-packages --no-build --no-download --boot <
 whisperctl enable
 [[ $(version) == v0.2.2 ]]
 before=$(whisperctl status --json)
-cp "$PREFIX/bin/whisperctl" "$HOME/previous-cli"
 cp "$HOME/.config/whisperctl/whisper.conf" "$HOME/previous-config"
-cp "$HOME/.termux/boot/90-whisperctl" "$HOME/previous-hook"
 whisperctl update --check --version "$target" --json
 whisperctl update --dry-run --version "$target"
 [[ $(whisperctl status --json) == "$before" ]]
 whisperctl update --version "$target"
 [[ $(version) == "$target" ]]
 whisperctl doctor
-whisperctl test | grep -iw country >/dev/null
-whisperctl rollback
-[[ $(whisperctl status --json) == "$before" ]]
-cmp "$HOME/previous-cli" "$PREFIX/bin/whisperctl"
+whisperctl run | grep -iw country >/dev/null
 cmp "$HOME/previous-config" "$HOME/.config/whisperctl/whisper.conf"
-cmp "$HOME/previous-hook" "$HOME/.termux/boot/90-whisperctl"
 whisperctl doctor
-echo "Verified: published v0.2.2 -> $target, bundled WAV and rollback to v0.2.2"
+echo "Verified: published v0.2.2 -> $target and bundled WAV"
 RELEASE
 fi

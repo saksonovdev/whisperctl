@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_release:
-        description: Also update from v0.2.2 and roll back (run on a published stable tag)
+        description: Also update from v0.2.2 and verify the published stable tag
         type: boolean
         default: false
   push:

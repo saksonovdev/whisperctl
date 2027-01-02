@@ -1,6 +1,6 @@
 # whisperctl
 
-[Русский](README.ru.md) · [v0.2.3](https://github.com/saksonovdev/whisperctl/releases/tag/v0.2.3) · [Issues](https://github.com/saksonovdev/whisperctl/issues) · [Contributor notes](AGENTS.md)
+[Русский](README.ru.md) · [v0.3.0](https://github.com/saksonovdev/whisperctl/releases/tag/v0.3.0) · [Issues](https://github.com/saksonovdev/whisperctl/issues) · [Contributor notes](AGENTS.md)
 
 Manage a local whisper.cpp HTTP server independently of any keyboard. The watchdog restarts its own child after an exit, backing off from 2 to 60 seconds. It does not restart hung processes or survive a system-wide Termux stop by itself.
 
@@ -9,7 +9,7 @@ Manage a local whisper.cpp HTTP server independently of any keyboard. The watchd
 | Get a transcript without microphone access | [Fresh Termux → sample WAV](docs/termux.md) |
 | Control the server from the Android home screen | [Four Termux:Widget shortcuts](docs/termux.md#termuxwidget) |
 | Connect a keyboard or diagnose a failure | [SasayakiRU](docs/termux.md#client-and-automatic-start) · [Recovery](docs/termux.md#recovery) |
-| Upgrade an existing installation | [Migrate from v0.1.0 / v0.2.0, update and roll back](docs/update.md) |
+| Upgrade an existing installation | [Migrate from v0.1.0 / v0.2.0 / v0.2.3 and update](docs/update.md) |
 | Ask an agent to update whisperctl in Termux | [Copyable request and verification steps](docs/agent-update.md) |
 | Review released work | [Backlog.md tasks and OpenSpec requirements](backlog.md) |
 
@@ -21,32 +21,32 @@ Start in Termux's private `$HOME`. Allow several GB of storage and internet acce
 
 ```sh
 pkg update && pkg install git
-git clone --branch v0.2.3 --depth 1 https://github.com/saksonovdev/whisperctl.git
+git clone --branch v0.3.0 --depth 1 https://github.com/saksonovdev/whisperctl.git
 cd whisperctl
 bash install.sh --start
 whisperctl status
 whisperctl doctor
-whisperctl test
+whisperctl run
 ```
 
 The installer uses `pkg`, builds [whisper.cpp](https://github.com/ggml-org/whisper.cpp) at a pinned revision if needed, and downloads Small (~190 MB) from Hugging Face. It checks SHA-256 even for existing model files. Use `--start` only on a fresh install.
 
-`whisperctl doctor` checks readiness (four `OK` lines). `whisperctl test` sends the bundled English WAV to the configured loopback port and prints the transcript. Expect a sentence containing “country”. It uses no microphone, proxy or redirects. For a custom build or a missing sample, see [testing a local WAV](docs/termux.md#verify-the-server). To dictate with the microphone, use a separate app such as [SasayakiRU](https://github.com/saksonovdev/sasayaki-ru).
+`whisperctl doctor` checks readiness (four `OK` lines). `whisperctl run` sends the bundled English WAV to the configured loopback port and prints the transcript. Expect a sentence containing “country”. It uses no microphone, proxy or redirects. For a custom build or a missing sample, see [running a local WAV](docs/termux.md#verify-the-server). To dictate with the microphone, use a separate app such as [SasayakiRU](https://github.com/saksonovdev/sasayaki-ru).
 
-- `bash install.sh --boot`: install a Termux:Boot hook. Install the matching [Termux:Boot](https://github.com/termux/termux-boot/releases) and open it once, then run `whisperctl enable`. Android background restrictions may delay startup.
+- `bash install.sh --boot`: install a Termux:Boot hook that runs `whisperctl boot`. Install the matching [Termux:Boot](https://github.com/termux/termux-boot/releases) and open it once, then run `whisperctl enable`. Android background restrictions may delay startup. After upgrading from v0.2.3 rerun `bash install.sh --boot` once to replace the removed `auto` command.
 - `--no-packages`, `--no-build`, `--no-download`: skip individual steps. `--no-download` excludes `--start`. `--turbo --start` selects Turbo during a fresh install. With `--turbo` alone, select it with `whisperctl model turbo` before starting.
-- `whisperctl download turbo`: get the optional model (~574 MB). Default model directory: `~/.cache/whisper-models/`.
-- `bash uninstall.sh` stops the service and removes marked scripts and the boot hook. It keeps configuration, models, source, build and logs. With `v0.2.3`, [remove the widget shortcuts separately](docs/termux.md#termuxwidget). The full `main` checkout also removes unchanged shortcuts.
+- `whisperctl model`: list all official models. Use `whisperctl model --download NAME` to download and verify a model without changing selection; `whisperctl model NAME` selects it. Default model directory: `~/.cache/whisper-models/`.
+- `whisperctl uninstall`: stop the service and remove marked scripts, the boot hook and unchanged widget shortcuts while keeping configuration, models, state and `~/whisper.cpp`. `--purge` also removes configuration, state/logs, known models and a clean default `~/whisper.cpp`; add `--yes` in scripts. `bash uninstall.sh` remains the legacy path for old checkouts.
 
-Use `whisperctl restart`, `stop`, `model small`, `model turbo`, `models` or `health` (exit code 0 when healthy). Switching models restarts a running managed server. `whisper-watchdog` runs the supervisor in the foreground. Logs contain lifecycle events, not audio or transcripts.
+Use `whisperctl restart`, `stop`, `model NAME` or `status --check` (exit code 0 when `watchdog` and `healthy` are ready). `logs -f` follows events. Switching models restarts a running managed server. `whisper-watchdog` runs the supervisor in the foreground. Logs contain lifecycle events, not audio or transcripts.
 
-`enable` starts the service and enables future `whisperctl auto` calls. `disable` disables automatic starts without stopping a running service. `stop` pauses automatic starts until `start` or `enable`. Schedule `whisperctl auto` externally, e.g. via Termux:Boot. No Android boot receiver is installed.
+`enable` starts the service and enables future `whisperctl boot` calls. `disable` disables automatic starts without stopping a running service. `stop` pauses automatic starts until `start` or `enable`. Schedule `whisperctl boot` externally, e.g. via Termux:Boot. No Android boot receiver is installed.
 
 ## Configuration
 
 Edit `~/.config/whisperctl/whisper.conf` ([example](whisper.conf.example), plain KEY=value; stop before changing port or state directory). Environment variables override it: `WHISPER_SERVER`, `WHISPER_MODELS`, `WHISPER_STATE` (default `~/.whisper-watchdog`), `WHISPER_PORT` (18765), `WHISPER_LANG` (ru), `WHISPER_THREADS` (6). Keep these consistent across commands. Only one manager can use a given port.
 
-POST multipart `file` to `http://127.0.0.1:18765/v1/audio/transcriptions`. Prefer WAV, 16 kHz mono. The model is selected by the service, not by the API model field. No authentication: other apps on this device may access the server. Do not expose it to a network.
+POST multipart `file` to `http://127.0.0.1:18765/v1/audio/transcriptions`. Prefer WAV, 16 kHz mono. The model is selected by the service, not by the API model field. All official `ggml` model variants from `tiny` to `large-v3`/`large-v3-turbo`, including `.en` and quantized files, are listed by `whisperctl model`; `small` remains the default q5_1 preset and `turbo` the large-v3-turbo q5_0 preset. No authentication: other apps on this device may access the server. Do not expose it to a network.
 
 ## Testing
 
@@ -54,10 +54,10 @@ Run `bash tests/smoke.sh` with an installed server and Small model; uses separat
 
 CI: `bash tests/integration.sh` uses a stub server. For installed models and a real build run `bash tests/integration.sh --real "$HOME"`. Both use an isolated home and temporary port.
 
-`python3 tests/transcription.py` checks the installed command with synthetic audio and a local HTTP server. `bash tests/bootstrap.sh` builds the engine, downloads Small and checks the real sample in isolation.
+`python3 tests/transcription.py` checks the installed `whisperctl run` command with synthetic audio and a local HTTP server. `python3 tests/uninstall.py` checks the clean CLI, all model catalog entries, `logs -f` and uninstall modes. `bash tests/bootstrap.sh` builds the engine, downloads Small and checks the real sample in isolation.
 
 [Termux emulator](https://github.com/saksonovdev/whisperctl/actions/workflows/termux.yml) runs on pull requests and pushes to `main` that change launchers, installers, example configuration, packaging, tests or the Android workflow. Manual runs are available for other changes.
 
-Start and model changes verify SHA-256. Custom weights with different digests are not supported.
+Start and model changes verify SHA-256. Custom weights with different digests are not supported. Large models need 1.5–3 GiB of disk space and more RAM.
 
-[Update and rollback](docs/update.md)
+[Update, migration and clean reinstall](docs/update.md)
