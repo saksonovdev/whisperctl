@@ -30,3 +30,9 @@ The project SHALL provide opt-in foreground shortcuts for `start`, `status`, `re
 
 - **WHEN** the user removes shortcuts
 - **THEN** the helper deletes only unchanged generated scripts and leaves the server and unrelated shortcuts alone
+
+#### Scenario: Uninstall through a symbolic link
+
+- **WHEN** the uninstaller is invoked through a symbolic link
+- **THEN** it uses the widget helper from the actual checkout and ignores scripts next to the link
+- **AND** if the helper is missing, unmarked or linked elsewhere, it skips automatic shortcut cleanup

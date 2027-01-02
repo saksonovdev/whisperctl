@@ -164,3 +164,34 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as reserved:
     assert other.read_text() == 'keep'
     assert before == (config.read_bytes(), hook.read_bytes(), ctl.read_bytes())
     print('PASS: selective removal preserves edited files, links and unrelated shortcuts')
+
+    # Resolve the uninstaller itself, even when called via a link in another project.
+    status.unlink()
+    collision.unlink()
+    widget('install')
+    (home / 'scripts').mkdir()
+    decoy = home / 'scripts/widget.py'
+    decoy.write_text('from pathlib import Path\nPath.home().joinpath("unexpected-helper").touch()\n')
+    alias = home / 'uninstall.sh'
+    alias.symlink_to(Path('uninstall.sh').resolve())
+    run('bash', alias, cwd=home)
+    assert not (home / 'unexpected-helper').exists(), 'ran helper next to symlink'
+    assert not list(folder.iterdir()) and other.read_text() == 'keep'
+
+    # A standalone copy must also skip an unrelated file at the expected relative path.
+    alias.unlink()
+    shutil.copyfile('uninstall.sh', alias)
+    run('bash', alias, cwd=home)
+    assert not (home / 'unexpected-helper').exists(), 'ran unrelated helper'
+    # Even a marked helper must not be followed outside the checkout.
+    linked = decoy.rename(outside / 'widget.py')
+    linked.write_bytes(Path('scripts/widget.py').read_bytes().splitlines(keepends=True)[0] + linked.read_bytes())
+    decoy.symlink_to(linked)
+    run('bash', alias, cwd=home)
+    assert not (home / 'unexpected-helper').exists(), 'followed helper symlink'
+    decoy.unlink()
+    decoy.parent.rmdir()
+    decoy.parent.symlink_to(outside, target_is_directory=True)
+    run('bash', alias, cwd=home)
+    assert not (home / 'unexpected-helper').exists(), 'followed scripts directory symlink'
+    print('PASS: uninstall resolves its own helper and skips unrelated programs')

@@ -1,3 +1,4 @@
+# whisperctl: Termux:Widget helper
 """Install or remove foreground Termux:Widget shortcuts for an existing whisperctl."""
 import argparse
 import fcntl
