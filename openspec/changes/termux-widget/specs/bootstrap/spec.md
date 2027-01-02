@@ -31,6 +31,16 @@ The project SHALL provide opt-in foreground shortcuts for `start`, `status`, `re
 - **WHEN** the user removes shortcuts
 - **THEN** the helper deletes only unchanged generated scripts and leaves the server and unrelated shortcuts alone
 
+#### Scenario: Uninstall cleanup
+
+- **WHEN** `uninstall.sh` runs from a complete source checkout with the marked widget helper and shortcuts exist
+- **THEN** it removes unchanged generated shortcuts and preserves modified shortcuts and unrelated files
+
+#### Scenario: Standalone uninstaller
+
+- **WHEN** `uninstall.sh` is invoked from a standalone copy without the other checkout files
+- **THEN** it skips automatic shortcut cleanup and leaves existing shortcuts untouched
+
 #### Scenario: Uninstall through a symbolic link
 
 - **WHEN** the uninstaller is invoked through a symbolic link

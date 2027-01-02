@@ -37,7 +37,7 @@ whisperctl test
 
 - `whisperctl download turbo` — загрузить вторую модель (~574 МБ).
 - Для автозапуска установите [Termux:Boot](https://github.com/termux/termux-boot/releases) из совместимого источника, откройте один раз, выполните `bash install.sh --boot`, затем `whisperctl enable`. Ограничения Android могут задержать старт.
-- `bash uninstall.sh` — остановить службу и удалить установленные скрипты, сохранив модели, настройки, исходники и журнал.
+- `bash uninstall.sh` — остановить службу и удалить установленные скрипты и ярлыки Termux:Widget, сохранив модели, настройки, исходники и журнал.
 - [Параметры установки](README.md#setup).
 
 ## Команды

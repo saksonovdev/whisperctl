@@ -1,5 +1,6 @@
 """Verify optional Termux:Widget controls in a private installation, without Android."""
 import fcntl
+import io
 import os
 import pty
 import resource
@@ -8,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -59,6 +61,16 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as reserved:
     widget('install', ok=False)
     original.replace(ctl)
     assert not shortcuts.exists()
+
+    widget('install')
+    assert shortcuts.stat().st_mode & 0o777 == 0o700
+    assert folder.stat().st_mode & 0o777 == 0o700
+    assert {f.name for f in folder.iterdir()} == {'start', 'stop', 'restart', 'status'}
+    assert before == (config.read_bytes(), hook.read_bytes(), ctl.read_bytes())
+    assert not (home / '.whisper-watchdog').exists()
+    widget('remove')
+    assert shortcuts.is_dir() and folder.is_dir() and not list(folder.iterdir())
+    shutil.rmtree(shortcuts)
 
     outside = root / 'outside'
     outside.mkdir()
@@ -169,6 +181,9 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as reserved:
     status.unlink()
     collision.unlink()
     widget('install')
+    edited = folder / 'restart'
+    edited_bytes = edited.read_bytes() + b'# user edit survives uninstall\n'
+    edited.write_bytes(edited_bytes)
     (home / 'scripts').mkdir()
     decoy = home / 'scripts/widget.py'
     decoy.write_text('from pathlib import Path\nPath.home().joinpath("unexpected-helper").touch()\n')
@@ -176,22 +191,54 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as reserved:
     alias.symlink_to(Path('uninstall.sh').resolve())
     run('bash', alias, cwd=home)
     assert not (home / 'unexpected-helper').exists(), 'ran helper next to symlink'
-    assert not list(folder.iterdir()) and other.read_text() == 'keep'
+    assert set(folder.iterdir()) == {edited} and edited.read_bytes() == edited_bytes
+    assert other.read_text() == 'keep'
+    edited.unlink()
+    print('PASS: uninstall resolves its own checkout and preserves edited shortcuts')
 
-    # A standalone copy must also skip an unrelated file at the expected relative path.
+    # A standalone copy must skip unrelated or marked helpers without a complete checkout.
     alias.unlink()
     shutil.copyfile('uninstall.sh', alias)
     run('bash', alias, cwd=home)
     assert not (home / 'unexpected-helper').exists(), 'ran unrelated helper'
+    decoy.write_bytes(Path('scripts/widget.py').read_bytes().splitlines(keepends=True)[0]
+                      + b'from pathlib import Path\nPath.home().joinpath("unexpected-helper").touch()\n')
+    run('bash', alias, cwd=home)
+    assert not (home / 'unexpected-helper').exists(), 'ran marked helper from standalone copy'
+
     # Even a marked helper must not be followed outside the checkout.
+    (home / 'install.sh').write_text('')
+    (home / 'scripts/package.py').write_text('')
     linked = decoy.rename(outside / 'widget.py')
-    linked.write_bytes(Path('scripts/widget.py').read_bytes().splitlines(keepends=True)[0] + linked.read_bytes())
     decoy.symlink_to(linked)
     run('bash', alias, cwd=home)
     assert not (home / 'unexpected-helper').exists(), 'followed helper symlink'
     decoy.unlink()
+    (home / 'scripts/package.py').unlink()
     decoy.parent.rmdir()
     decoy.parent.symlink_to(outside, target_is_directory=True)
     run('bash', alias, cwd=home)
     assert not (home / 'unexpected-helper').exists(), 'followed scripts directory symlink'
     print('PASS: uninstall resolves its own helper and skips unrelated programs')
+
+    # The documented v0.2.3 path accepts the helper against the actual release manager.
+    source = root / 'legacy-source'
+    source.mkdir()
+    archive = subprocess.run(('git', 'archive', 'v0.2.3'), check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(source)
+    legacy_home, legacy_prefix = root / 'legacy-home', root / 'legacy-prefix'
+    legacy_home.mkdir()
+    old_home, old_prefix = env['HOME'], env['PREFIX']
+    env['HOME'], env['PREFIX'] = str(legacy_home), str(legacy_prefix)
+    try:
+        run('bash', 'install.sh', '--no-build', '--no-packages', '--no-download', cwd=source)
+        (legacy_prefix / 'bin/sh').symlink_to(shutil.which('sh'))
+        widget('install')
+        legacy_shortcuts = legacy_home / '.shortcuts/whisperctl'
+        assert {f.name for f in legacy_shortcuts.iterdir()} == {'start', 'stop', 'restart', 'status'}
+        widget('remove')
+        assert not list(legacy_shortcuts.iterdir())
+    finally:
+        env['HOME'], env['PREFIX'] = old_home, old_prefix
+    print('PASS: helper installs shortcuts for an installed v0.2.3 manager')
