@@ -68,7 +68,7 @@ for f in bin/whisper{ctl,-watchdog,-download,-update}; do
  { printf '#!%s\n# installed by whisperctl\n' "$interp"; if [[ $f = bin/whisper-update ]]; then tail -n +3 "$f"; else tail -n +2 "$f"; fi; } > "$tmp"
  chmod 755 "$tmp"; mv "$tmp" "$PREFIX/$f"
 done
-if [[ -n $model ]]; then "$bin/whisperctl" download "$model"; fi
+if [[ -n $model ]]; then "$bin/whisperctl" model --download "$model"; fi
 if [[ $boot = yes ]]; then
  mkdir -p "$(dirname "$hook")"
  printf '#!%s\n# installed by whisperctl\nexec "%s/whisperctl" boot\n' "$shell" "$bin" > "$hook"
