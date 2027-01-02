@@ -25,7 +25,7 @@ adb shell run-as com.termux test -x "$prefix/bin/bash"
 termux() {
  adb shell -T "run-as com.termux /system/bin/env HOME=$home PREFIX=$prefix TMPDIR=$prefix/tmp LANG=C.UTF-8 PATH=$prefix/bin:/system/bin LD_PRELOAD=$prefix/lib/libtermux-exec.so $prefix/bin/bash -c '$1'"
 }
-git archive HEAD tests/port_closed.py bin install.sh uninstall.sh whisper.conf.example | termux 'cd "$HOME" && mkdir project && cd project && tar xf -'
+git archive HEAD tests/port_closed.py scripts/widget.py bin install.sh uninstall.sh whisper.conf.example | termux 'cd "$HOME" && mkdir project && cd project && tar xf -'
 git archive v0.1.0 bin install.sh whisper.conf.example | termux 'cd "$HOME" && mkdir legacy && cd legacy && tar xf -'
 git archive v0.2.0 bin install.sh whisper.conf.example | termux 'cd "$HOME" && mkdir legacy2 && cd legacy2 && tar xf -'
 finish() {
@@ -76,8 +76,18 @@ done
 bash install.sh --start --boot </dev/null
 whisperctl test | grep -iw country >/dev/null
 echo 'Verified: fresh x86_64 Termux install, model and whisperctl test (bundled WAV)'
-whisperctl stop
+widget=$HOME/.shortcuts/whisperctl
+test ! -e "$widget"
+python3 scripts/widget.py install
+"$widget/status" </dev/null | grep -E '^healthy +True$' >/dev/null
+"$widget/stop" </dev/null
+if whisperctl health; then exit 1; fi
+"$widget/start" </dev/null
+"$widget/restart" </dev/null
+whisperctl doctor
 bash uninstall.sh
+for action in start stop restart status; do test ! -e "$widget/$action"; done
+echo 'Verified: Termux:Widget scripts against the managed server, including removal'
 # Use the freshly compiled engine and verified weights, never an old network installer.
 bash "$HOME/legacy/install.sh" --no-build --no-download --no-packages --boot
 whisperctl enable

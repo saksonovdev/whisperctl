@@ -11,6 +11,11 @@ with open(sys.argv[1], "rb") as f:
 }
 ctl=$PREFIX/bin/whisperctl
 if owned "$ctl"; then "$ctl" disable; "$ctl" stop; fi
+widget=$(dirname "$0")/scripts/widget.py
+if [[ ! -L $HOME/.shortcuts && ! -L $HOME/.shortcuts/whisperctl && -d $HOME/.shortcuts/whisperctl &&
+      -f $widget && ! -L $widget ]]; then
+ python3 -I "$widget" remove || echo 'Check remaining Termux:Widget shortcuts in ~/.shortcuts/whisperctl.' >&2
+fi
 for file in "$PREFIX"/bin/whisper{ctl,-watchdog,-download,-update} "$HOME/.termux/boot/90-whisperctl"; do
  if owned "$file"; then rm -- "$file"; fi
 done

@@ -20,6 +20,7 @@ bash tests/upgrade.sh
 python3 tests/update.py
 python3 tests/redirect.py
 python3 tests/transcription.py
+python3 tests/widget.py
 python3 tests/publish.py
 python3 tests/test_port_closed.py
 python3 scripts/package.py > /dev/null

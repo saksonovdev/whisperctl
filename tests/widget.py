@@ -1,0 +1,166 @@
+"""Verify optional Termux:Widget controls in a private installation, without Android."""
+import fcntl
+import os
+import pty
+import resource
+import runpy
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+
+def run(*args, ok=True, **kwargs):
+    p = subprocess.run(args, env=env, check=False, text=True, capture_output=True, timeout=10, **kwargs)
+    assert (p.returncode == 0) == ok and 'Traceback' not in p.stderr, p
+    return p
+
+
+def widget(action, **kwargs):
+    return run(sys.executable, 'scripts/widget.py', action, **kwargs)
+
+
+def limit_file_size():
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1, 1))
+
+
+with tempfile.TemporaryDirectory() as tmp, socket.socket() as reserved:
+    reserved.bind(('127.0.0.1', 0))
+    port = reserved.getsockname()[1]
+    root = Path(tmp)
+    home, prefix = root / 'private home', root / 'prefix'
+    home.mkdir()
+    shortcuts = home / '.shortcuts'
+    folder = shortcuts / 'whisperctl'
+    status = folder / 'status'
+    ctl = prefix / 'bin/whisperctl'
+    env = {k: v for k, v in os.environ.items() if not k.startswith('WHISPER_')}
+    env.update(HOME=str(home), PREFIX=str(prefix))
+    widget('remove')
+    widget('install', ok=False)
+    assert not shortcuts.exists()
+    run('bash', 'install.sh', '--no-build', '--no-packages', '--no-download', '--boot')
+    assert not shortcuts.exists()
+    (prefix / 'bin/sh').symlink_to(shutil.which('sh'))
+    config = home / '.config/whisperctl/whisper.conf'
+    config.write_text(f'WHISPER_PORT={port}\n')
+    hook = home / '.termux/boot/90-whisperctl'
+    before = (config.read_bytes(), hook.read_bytes(), ctl.read_bytes())
+
+    original = ctl.rename(ctl.with_suffix('.orig'))
+    ctl.symlink_to(original)
+    widget('install', ok=False)
+    ctl.unlink()
+    ctl.write_text('#!/bin/sh\n## installed by whisperctl\nexit 42\n')
+    ctl.chmod(0o700)
+    widget('install', ok=False)
+    original.replace(ctl)
+    assert not shortcuts.exists()
+
+    outside = root / 'outside'
+    outside.mkdir()
+    for parent in (shortcuts, folder):
+        parent.symlink_to(outside, target_is_directory=True)
+        widget('install', ok=False)
+        widget('remove', ok=False)
+        assert parent.is_symlink() and not list(outside.iterdir())
+        parent.unlink()
+        parent.mkdir(mode=0o700)
+    collision = folder / 'stop'
+    collision.symlink_to(outside / 'missing')
+    widget('install', ok=False)
+    assert list(folder.iterdir()) == [collision] and collision.is_symlink()
+    collision.unlink()
+    os.mkfifo(collision)
+    widget('install', ok=False)
+    assert list(folder.iterdir()) == [collision] and collision.is_fifo()
+    collision.unlink()
+    collision.write_text('personal shortcut')
+    widget('install', ok=False)
+    assert list(folder.iterdir()) == [collision] and collision.read_text() == 'personal shortcut'
+    collision.unlink()
+    print('PASS: opt-in, managed command required, conflicts and symlinks preserved')
+
+    # A short write or a late conflict must not block a clean retry.
+    widget('install', ok=False, preexec_fn=limit_file_size)
+    assert not list(folder.iterdir())
+    apply = runpy.run_path('scripts/widget.py')['apply']
+    real_open = os.open
+
+    def race(name, flags, *args, **kwargs):
+        if name == 'stop' and flags & os.O_CREAT:
+            status.unlink()
+            status.symlink_to(outside / 'missing')
+            collision.write_text('other writer')
+        return real_open(name, flags, *args, **kwargs)
+
+    directory = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with patch('os.open', side_effect=race):
+            apply(directory, prefix, True)
+    except FileExistsError:
+        pass
+    else:
+        raise AssertionError('late collision accepted')
+    finally:
+        os.close(directory)
+    assert set(folder.iterdir()) == {status, collision}
+    assert status.is_symlink() and collision.read_text() == 'other writer'
+    status.unlink()
+    collision.unlink()
+    print('PASS: failed writes roll back only new shortcuts, concurrent entries preserved')
+
+    other = shortcuts / 'personal'
+    other.write_text('keep')
+    widget('install')
+    files = {f.name: f.stat().st_ino for f in folder.iterdir()}
+    assert files.keys() == {'start', 'stop', 'restart', 'status'}
+    assert all(f.is_file() and not f.is_symlink() and f.stat().st_mode & 0o777 == 0o700
+               for f in folder.iterdir())
+    widget('install')
+    assert {f.name: f.stat().st_ino for f in folder.iterdir()} == files
+    assert before == (config.read_bytes(), hook.read_bytes(), ctl.read_bytes())
+    state = home / '.whisper-watchdog'
+    assert not state.exists()
+
+    # A tap must never run a PATH namesake, read a profile, or forward extra arguments.
+    env['PATH'] = str(outside) + os.pathsep + env['PATH']
+    decoy = outside / 'whisperctl'
+    decoy.write_text('#!/bin/sh\nexit 42\n')
+    decoy.chmod(0o700)
+    result = run(status, 'stop', stdin=subprocess.DEVNULL, cwd=outside)
+    assert result.stdout == 'whisperctl status\n' + run(ctl, 'status').stdout
+    assert str(port) in result.stdout
+    assert not state.exists()
+    master, slave = pty.openpty()
+    try:
+        os.write(master, b'\n')
+        assert '[Enter]' in run(status, stdin=slave).stdout
+    finally:
+        os.close(slave)
+        os.close(master)
+    state.mkdir()
+    with (state / 'control.lock').open('w') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        busy = run(folder / 'stop', ok=False, stdin=subprocess.DEVNULL)
+        assert busy.returncode == 1 and 'Another command is in progress' in busy.stderr
+        assert not (state / 'paused').exists()
+    print('PASS: repeat install, configured port, terminal output, lock and error propagation')
+
+    modified = status.read_bytes() + b'# user edit\n'
+    status.write_bytes(modified)
+    collision.unlink()
+    collision.symlink_to(status)
+    widget('install', ok=False)
+    ctl.rename(original)
+    widget('remove')
+    widget('remove')
+    original.rename(ctl)
+    assert set(folder.iterdir()) == {status, collision}
+    assert collision.is_symlink() and status.read_bytes() == modified
+    assert other.read_text() == 'keep'
+    assert before == (config.read_bytes(), hook.read_bytes(), ctl.read_bytes())
+    print('PASS: selective removal preserves edited files, links and unrelated shortcuts')

@@ -62,6 +62,25 @@ Use `whisperctl model small` or download Turbo with `whisperctl download turbo` 
 
 For automatic start install [Termux:Boot](https://github.com/termux/termux-boot/releases) with the same signing identity as Termux, open once, run `bash install.sh --boot` and `whisperctl enable`. Reboot, unlock, check status. A hook alone does not guarantee startup under Android battery limits. `disable` prevents auto start, `stop` pauses until `start` or `enable`.
 
+## Termux:Widget
+
+Control an existing `whisperctl` installation from the Android home screen. No rebuild, Termux:API or microphone access is needed.
+
+1. Install [Termux:Widget](https://github.com/termux/termux-widget#installation) from the same source as Termux: [GitHub](https://github.com/termux/termux-widget/releases) or [F-Droid](https://f-droid.org/packages/com.termux.widget/). The signing keys must match.
+2. If you installed `v0.2.3` as shown above, save [widget.py](../scripts/widget.py) from this tree as `~/widget.py` and run `python3 ~/widget.py install` in Termux. The `v0.2.3` tag predates the helper. If your checkout already includes the script, just run `python3 scripts/widget.py install` from that directory. Setup creates shortcuts without starting the server.
+3. Long-press an empty space on the Android home screen, choose **Widgets** and add **Termux:Widget**. Tap **↻** if it is already there. Try `whisperctl/status` first.
+
+| Shortcut | Result |
+|---|---|
+| `whisperctl/status` | Shows a snapshot. Both `watchdog` and `healthy` should be `True` when ready. |
+| `whisperctl/start` | Starts the selected model or keeps the existing service running. |
+| `whisperctl/restart` | Restarts the service. This can interrupt dictation. |
+| `whisperctl/stop` | Stops the service and pauses automatic starts. Tap `whisperctl/start` to resume dictation. |
+
+Read the result in the Termux session and press **Enter**. If the window stays hidden, open the Termux notification. For a custom port or state directory, share settings via `~/.config/whisperctl/whisper.conf`. Shortcuts do not read `.zshrc`.
+
+To remove the controls, run `python3 scripts/widget.py remove` (or `python3 ~/widget.py remove`) and tap **↻**. This leaves the service running and deletes only unchanged shortcuts in `~/.shortcuts/whisperctl/`. On a naming conflict, inspect the reported file or link before retrying setup. This checkout's `uninstall.sh` also cleans up shortcuts; with `v0.2.3`, remove them separately.
+
 ## Recovery
 
 - Package/linker errors: check connectivity, run `pkg update`, review `pkg upgrade` before accepting changes and retry. Do not reset app data.

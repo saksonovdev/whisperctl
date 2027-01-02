@@ -1,0 +1,32 @@
+## ADDED Requirements
+
+### Requirement: Optional Termux:Widget controls
+
+The project SHALL provide opt-in foreground shortcuts for `start`, `status`, `restart` and `stop` that delegate to the installed `whisperctl` and preserve its exit status.
+
+#### Scenario: Existing installation
+
+- **WHEN** a user installs or reinstalls the shortcuts
+- **THEN** the four executable scripts appear under `~/.shortcuts/whisperctl/` without changing the service, configuration, selected model or boot hook
+- **AND** ordinary setup and manager updates do not opt users in
+
+#### Scenario: Controlling the managed server
+
+- **WHEN** a user taps a shortcut
+- **THEN** Termux displays the result of the corresponding manager command, including failures
+- **AND** repeated starts reuse the managed service, status does not start it and stop preserves the manager's pause behavior
+
+#### Scenario: Conflict
+
+- **WHEN** setup encounters a conflicting file or symbolic link
+- **THEN** it refuses to overwrite it or follow it to another location
+
+#### Scenario: Write failure
+
+- **WHEN** writing a new shortcut fails
+- **THEN** setup cleans up its own new files so the user can retry
+
+#### Scenario: Removal
+
+- **WHEN** the user removes shortcuts
+- **THEN** the helper deletes only unchanged generated scripts and leaves the server and unrelated shortcuts alone

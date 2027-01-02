@@ -2,6 +2,10 @@
 
 В [Issues](https://github.com/saksonovdev/whisperctl/issues) собираем воспроизводимые проблемы и предложения. Согласованные работы ведём в карточках [Backlog.md](backlog/tasks/). Критерии поведения храним в [спецификациях OpenSpec](openspec/specs/). Установленную версию сверяйте с [выпусками](https://github.com/saksonovdev/whisperctl/releases).
 
+## До выпуска
+
+- [TASK-19 · Управление сервером через Termux:Widget](backlog/tasks/task-19%20-%20widget.md) · [Сценарии приёмки](openspec/changes/termux-widget/specs/bootstrap/spec.md)
+
 ## v0.2.3
 
 [Обоснование](openspec/changes/archive/2027-01-01-local-wav-test/proposal.md) · [Сценарии приёмки](openspec/specs/bootstrap/spec.md) · [Проверка WAV](docs/termux.ru.md#проверка)
