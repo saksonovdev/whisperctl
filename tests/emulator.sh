@@ -95,7 +95,7 @@ echo 'Verified: Termux:Widget scripts and safe whisperctl uninstall on Android'
 # Use the freshly compiled engine and verified weights, never an old network installer.
 bash "$HOME/legacy/install.sh" --no-build --no-download --no-packages --boot
 whisperctl enable
-whisperctl status --check
+whisperctl health
 cp "$HOME/.config/whisperctl/whisper.conf" "$HOME/config.before"
 bash install.sh --upgrade
 whisperctl doctor
@@ -108,7 +108,7 @@ echo 'Verified: running v0.1.0 migration'
 bash uninstall.sh
 bash "$HOME/legacy2/install.sh" --no-build --no-download --no-packages --boot
 whisperctl enable
-whisperctl status --check
+whisperctl health
 bash install.sh --upgrade
 whisperctl doctor
 whisperctl status --check
