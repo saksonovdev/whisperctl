@@ -16,6 +16,7 @@ on:
       - 'uninstall.sh'
       - 'whisper.conf.example'
       - 'scripts/package.py'
+      - 'scripts/widget.py'
       - 'tests/**'
   pull_request:
     paths: *termux-paths

@@ -7,6 +7,7 @@ Manage a local whisper.cpp HTTP server independently of any keyboard. The watchd
 | Goal | Guide |
 |---|---|
 | Get a transcript without microphone access | [Fresh Termux → sample WAV](docs/termux.md) |
+| Control the server from the Android home screen | [Four Termux:Widget shortcuts](docs/termux.md#termuxwidget) |
 | Connect a keyboard or diagnose a failure | [SasayakiRU](docs/termux.md#client-and-automatic-start) · [Recovery](docs/termux.md#recovery) |
 | Upgrade an existing installation | [Migrate from v0.1.0 / v0.2.0, update and roll back](docs/update.md) |
 | Ask an agent to update whisperctl in Termux | [Copyable request and verification steps](docs/agent-update.md) |
@@ -35,7 +36,7 @@ The installer uses `pkg`, builds [whisper.cpp](https://github.com/ggml-org/whisp
 - `bash install.sh --boot`: install a Termux:Boot hook. Install the matching [Termux:Boot](https://github.com/termux/termux-boot/releases) and open it once, then run `whisperctl enable`. Android background restrictions may delay startup.
 - `--no-packages`, `--no-build`, `--no-download`: skip individual steps. `--no-download` excludes `--start`. `--turbo --start` selects Turbo during a fresh install. With `--turbo` alone, select it with `whisperctl model turbo` before starting.
 - `whisperctl download turbo`: get the optional model (~574 MB). Default model directory: `~/.cache/whisper-models/`.
-- `bash uninstall.sh`: stop managed service and remove marked scripts and boot hook. Keeps config, models, source, build and logs.
+- `bash uninstall.sh` stops the service and removes marked scripts and the boot hook. It keeps configuration, models, source, build and logs. With `v0.2.3`, [remove the widget shortcuts separately](docs/termux.md#termuxwidget). The full `main` checkout also removes unchanged shortcuts.
 
 Use `whisperctl restart`, `stop`, `model small`, `model turbo`, `models` or `health` (exit code 0 when healthy). Switching models restarts a running managed server. `whisper-watchdog` runs the supervisor in the foreground. Logs contain lifecycle events, not audio or transcripts.
 

@@ -1,3 +1,7 @@
+# Unreleased
+
+- Add optional [Termux:Widget controls](docs/termux.md#termuxwidget) for an installed `whisperctl`. Start, check, restart or stop the managed server from the Android home screen.
+
 # 0.2.3 · 2027-01-01
 
 - Add `whisperctl test [WAV] [--timeout SECONDS]` to check local transcription independently of `doctor`. Use the bundled English sample by default. No recording, downloads, redirects or proxies.

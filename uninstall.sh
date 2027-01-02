@@ -11,6 +11,18 @@ with open(sys.argv[1], "rb") as f:
 }
 ctl=$PREFIX/bin/whisperctl
 if owned "$ctl"; then "$ctl" disable; "$ctl" stop; fi
+# Resolve the checkout, not a directory containing a link to this uninstaller.
+if [[ ! -L $HOME/.shortcuts && ! -L $HOME/.shortcuts/whisperctl && -d $HOME/.shortcuts/whisperctl &&
+      -n ${BASH_SOURCE[0]:-} ]] && self=$(realpath -- "${BASH_SOURCE[0]}"); then
+ root=${self%/*}
+ widget=$root/scripts/widget.py
+ if [[ ! -L $root/scripts && ! -L $root/scripts/package.py && ! -L $root/install.sh &&
+       -f $root/install.sh && -f $root/scripts/package.py &&
+       ! -L $widget && -f $widget ]] &&
+    IFS= read -r -n 128 marker < "$widget" && [[ $marker == '# whisperctl: Termux:Widget helper' ]]; then
+  python3 -I "$widget" remove || echo 'Check remaining Termux:Widget shortcuts in ~/.shortcuts/whisperctl.' >&2
+ fi
+fi
 for file in "$PREFIX"/bin/whisper{ctl,-watchdog,-download,-update} "$HOME/.termux/boot/90-whisperctl"; do
  if owned "$file"; then rm -- "$file"; fi
 done

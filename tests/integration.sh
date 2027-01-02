@@ -32,10 +32,14 @@ bash install.sh --no-packages --no-build --no-download --boot
 trap 'bash uninstall.sh && rm -rf -- "$base"' EXIT
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 sed -i "s/18765/$port/" "$HOME/.config/whisperctl/whisper.conf"
+ln -s "$(command -v sh)" "$PREFIX/bin/sh"
+widget=$HOME/.shortcuts/whisperctl
+python3 scripts/widget.py install
+test ! -e "$HOME/.whisper-watchdog"
 if [[ ${1:-} == --real ]]; then
  whisperctl download small; whisperctl download turbo
 else
- if whisperctl download small || whisperctl start || whisperctl doctor; then exit 1; fi
+ if whisperctl download small || whisperctl start || "$widget/start" </dev/null || whisperctl doctor; then exit 1; fi
  if whisperctl doctor turbo || bash install.sh --no-download --small --no-packages --no-build; then exit 1; fi
  # Only the disposable installed test copy trusts synthetic fixture bytes.
  python3 - "$PREFIX/bin/whisper-download" <<'PYFIX'
@@ -51,7 +55,11 @@ fi
 # Exercise expansion by the manager itself.
 # shellcheck disable=SC2088
 export WHISPER_MODELS='~/.cache/whisper-models'
-whisperctl start
+"$widget/start" </dev/null
+events=$(whisperctl logs)
+"$widget/start" </dev/null
+test "$events" = "$(whisperctl logs)"
+"$widget/status" </dev/null | grep -E '^healthy +True$' >/dev/null
 if bash install.sh --no-packages --no-build --start; then exit 1; fi
 whisperctl health
 whisperctl enable
@@ -60,8 +68,15 @@ whisperctl health
 whisperctl model turbo
 whisperctl health
 whisperctl model small
-whisperctl restart
-whisperctl stop
+events=$(whisperctl logs)
+"$widget/restart" </dev/null
+test "$events" != "$(whisperctl logs)"
+whisperctl health
+python3 scripts/widget.py remove
+whisperctl health
+python3 scripts/widget.py install
+"$widget/stop" </dev/null
+"$widget/status" </dev/null | grep -E '^paused +True$' >/dev/null
 bash "$HOME/.termux/boot/90-whisperctl"
 if whisperctl health; then exit 1; fi
 whisperctl logs
@@ -69,6 +84,7 @@ bash uninstall.sh
 trap - EXIT
 test ! -e "$PREFIX/bin/whisperctl"
 test ! -e "$HOME/.termux/boot/90-whisperctl"
+for action in start stop restart status; do test ! -e "$widget/$action"; done
 test -f "$HOME/.config/whisperctl/whisper.conf"
 rm -rf -- "$base"
 echo PASS

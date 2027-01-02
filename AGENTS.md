@@ -12,7 +12,7 @@
 
 ## Проверка
 
-Из корня полного клона с тегами `v0.1.0` и `v0.2.0`, в Linux с Bash, Python 3 и GNU sed:
+Из корня полного клона с тегами `v0.1.0`, `v0.2.0` и `v0.2.3`, в Linux с Bash, Python 3 и GNU sed:
 
 ```sh
 bash tests/integration.sh
@@ -20,6 +20,7 @@ bash tests/upgrade.sh
 python3 tests/update.py
 python3 tests/redirect.py
 python3 tests/transcription.py
+python3 tests/widget.py
 python3 tests/publish.py
 python3 tests/test_port_closed.py
 python3 scripts/package.py > /dev/null
