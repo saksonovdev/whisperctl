@@ -25,7 +25,8 @@ adb shell run-as com.termux test -x "$prefix/bin/bash"
 termux() {
  adb shell -T "run-as com.termux /system/bin/env HOME=$home PREFIX=$prefix TMPDIR=$prefix/tmp LANG=C.UTF-8 PATH=$prefix/bin:/system/bin LD_PRELOAD=$prefix/lib/libtermux-exec.so $prefix/bin/bash -c '$1'"
 }
-git archive HEAD tests/port_closed.py scripts/widget.py bin install.sh uninstall.sh whisper.conf.example | termux 'cd "$HOME" && mkdir project && cd project && tar xf -'
+# Include both helpers so uninstall.sh can recognize the source checkout.
+git archive HEAD tests/port_closed.py scripts/package.py scripts/widget.py bin install.sh uninstall.sh whisper.conf.example | termux 'cd "$HOME" && mkdir project && cd project && tar xf -'
 git archive v0.1.0 bin install.sh whisper.conf.example | termux 'cd "$HOME" && mkdir legacy && cd legacy && tar xf -'
 git archive v0.2.0 bin install.sh whisper.conf.example | termux 'cd "$HOME" && mkdir legacy2 && cd legacy2 && tar xf -'
 finish() {

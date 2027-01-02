@@ -67,12 +67,21 @@ For automatic start install [Termux:Boot](https://github.com/termux/termux-boot/
 Control an existing `whisperctl` installation from the Android home screen. No rebuild, Termux:API or microphone access is needed.
 
 1. Install [Termux:Widget](https://github.com/termux/termux-widget#installation) from the same source as Termux: [GitHub](https://github.com/termux/termux-widget/releases) or [F-Droid](https://f-droid.org/packages/com.termux.widget/). The signing keys must match.
-2. If you installed `v0.2.3` as shown above, download [widget.py](../scripts/widget.py) from `main` to `~/widget.py` and install the shortcuts:
+2. If your checkout includes [widget.py](../scripts/widget.py), run `python3 scripts/widget.py install` there. The `v0.2.3` tag used above predates the helper. For that version, download the pinned script and verify its SHA-256 before running it:
+
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/saksonovdev/whisperctl/main/scripts/widget.py -o ~/widget.py
-   python3 ~/widget.py install
+   (
+     cd "$HOME" || exit 1
+     if [ -e widget.py ] || [ -L widget.py ]; then echo 'Check ~/widget.py first'; exit 1; fi
+     set -C
+     curl -fsSL --proto '=https' https://raw.githubusercontent.com/saksonovdev/whisperctl/4f05c4109561ca7f08550800939e29db7b63e714/scripts/widget.py > widget.py &&
+     echo 'fb8d00353e15e7c0deb597c17b42b26db81e443ff1a7522720bff6eb1557e581  widget.py' | sha256sum -c - &&
+     python3 -I widget.py install
+   )
    ```
-   The `v0.2.3` tag predates the helper. If your checkout already includes the script, just run `python3 scripts/widget.py install` from that directory. Setup creates shortcuts without starting the server.
+
+   This leaves an existing `~/widget.py` alone. To reinstall from your verified copy, run `python3 -I ~/widget.py install`. Setup leaves the server in its current state.
+
 3. Long-press an empty space on the Android home screen and choose **Widgets**. Under **Termux:Widget**, add **Termux widget** with the list of commands. Tap **↻** if it is already there. Try `whisperctl/status` first.
 
 Each tap opens a separate Termux session. If Android keeps the home screen visible, open the Termux app or tap its notification. On Android 10 and newer, allow **Display over other apps** for Termux if you want the session to open without tapping its notification. Read the result and press **Enter** to close the session.
@@ -86,7 +95,7 @@ Each tap opens a separate Termux session. If Android keeps the home screen visib
 
 If you use a custom port or state directory, set it in `~/.config/whisperctl/whisper.conf`. Shortcuts do not read `.zshrc`.
 
-To remove the controls, run `python3 scripts/widget.py remove` (or `python3 ~/widget.py remove`) and tap **↻**. This leaves the service running and deletes only unchanged shortcuts in `~/.shortcuts/whisperctl/`. On a naming conflict, inspect the reported file or link before retrying setup. `bash uninstall.sh` from a full source checkout also removes the shortcuts; if `uninstall.sh` is a standalone copy or comes from `v0.2.3`, remove them separately.
+To remove the controls, run `python3 scripts/widget.py remove` (or `python3 -I ~/widget.py remove`) and tap **↻**. This leaves the service running and deletes only unchanged shortcuts in `~/.shortcuts/whisperctl/`. On a naming conflict, inspect the reported file or link before retrying setup. `bash uninstall.sh` from a full source checkout also removes the shortcuts; if `uninstall.sh` is a standalone copy or comes from `v0.2.3`, remove them separately.
 
 ## Recovery
 

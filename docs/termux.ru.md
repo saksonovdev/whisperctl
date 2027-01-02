@@ -69,12 +69,21 @@ curl --noproxy '*' -fsS --max-time 120 \
 Можно управлять уже установленным `whisperctl` с домашнего экрана. Повторная сборка, Termux:API и доступ к микрофону не нужны.
 
 1. Установите [Termux:Widget](https://github.com/termux/termux-widget#installation) из того же источника, что и Termux: [GitHub](https://github.com/termux/termux-widget/releases) или [F-Droid](https://f-droid.org/packages/com.termux.widget/). Подписи приложений должны совпадать.
-2. Если вы установили `v0.2.3` по инструкции выше, загрузите [widget.py](../scripts/widget.py) из ветки `main` в `~/widget.py` и установите ярлыки:
+2. Если в каталоге проекта есть [widget.py](../scripts/widget.py), выполните там `python3 scripts/widget.py install`. В теге `v0.2.3` из инструкции выше этого файла ещё нет. Для этой версии скачайте скрипт из указанного коммита и проверьте SHA-256 перед запуском:
+
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/saksonovdev/whisperctl/main/scripts/widget.py -o ~/widget.py
-   python3 ~/widget.py install
+   (
+     cd "$HOME" || exit 1
+     if [ -e widget.py ] || [ -L widget.py ]; then echo 'Сначала проверьте ~/widget.py'; exit 1; fi
+     set -C
+     curl -fsSL --proto '=https' https://raw.githubusercontent.com/saksonovdev/whisperctl/4f05c4109561ca7f08550800939e29db7b63e714/scripts/widget.py > widget.py &&
+     echo 'fb8d00353e15e7c0deb597c17b42b26db81e443ff1a7522720bff6eb1557e581  widget.py' | sha256sum -c - &&
+     python3 -I widget.py install
+   )
    ```
-   В самом теге `v0.2.3` этого файла ещё нет. Если он уже есть в каталоге проекта, достаточно `python3 scripts/widget.py install` из этого каталога. Установка ярлыков не запускает сервер.
+
+   Команды сохранят существующий `~/widget.py`. Для повторной установки из уже проверенной копии выполните `python3 -I ~/widget.py install`. Установка ярлыков не меняет состояние сервера.
+
 3. Удерживайте пустое место на домашнем экране Android и откройте «Виджеты». В разделе **Termux:Widget** выберите **Termux widget** со списком команд. Если виджет уже есть, нажмите **↻**. Для первой проверки нажмите `whisperctl/status`.
 
 Каждое нажатие открывает отдельный сеанс Termux. Если Android оставил вас на домашнем экране, откройте приложение Termux или нажмите на его уведомление. На Android 10 и новее разрешите Termux показ поверх других приложений, если хотите, чтобы сеанс открывался без нажатия на уведомление. Прочитайте результат и нажмите **Enter**, чтобы закрыть сеанс.
@@ -88,7 +97,7 @@ curl --noproxy '*' -fsS --max-time 120 \
 
 Если вы изменили порт или каталог состояния, укажите их в `~/.config/whisperctl/whisper.conf`. Ярлыки не читают `.zshrc`.
 
-Для удаления кнопок выполните `python3 scripts/widget.py remove` (или `python3 ~/widget.py remove`) и нажмите **↻**. Сервер продолжит работать. Скрипт удаляет только неизменённые ярлыки в `~/.shortcuts/whisperctl/`. При конфликте имён проверьте указанный файл или ссылку перед повторной установкой. `bash uninstall.sh` из полного каталога исходников также убирает ярлыки; если `uninstall.sh` скопирован отдельно или взят из `v0.2.3`, удалите ярлыки отдельно.
+Для удаления кнопок выполните `python3 scripts/widget.py remove` (или `python3 -I ~/widget.py remove`) и нажмите **↻**. Сервер продолжит работать. Скрипт удаляет только неизменённые ярлыки в `~/.shortcuts/whisperctl/`. При конфликте имён проверьте указанный файл или ссылку перед повторной установкой. `bash uninstall.sh` из полного каталога исходников также убирает ярлыки; если `uninstall.sh` скопирован отдельно или взят из `v0.2.3`, удалите ярлыки отдельно.
 
 ## Если возникла ошибка
 

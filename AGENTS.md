@@ -12,7 +12,7 @@
 
 ## Проверка
 
-Из корня полного клона с тегами `v0.1.0` и `v0.2.0`, в Linux с Bash, Python 3 и GNU sed:
+Из корня полного клона с тегами `v0.1.0`, `v0.2.0` и `v0.2.3`, в Linux с Bash, Python 3 и GNU sed:
 
 ```sh
 bash tests/integration.sh

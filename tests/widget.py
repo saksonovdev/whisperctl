@@ -224,9 +224,10 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as reserved:
     # The documented v0.2.3 path accepts the helper against the actual release manager.
     source = root / 'legacy-source'
     source.mkdir()
-    archive = subprocess.run(('git', 'archive', 'v0.2.3'), check=True, capture_output=True).stdout
+    archive = subprocess.check_output(('git', 'archive', 'refs/tags/v0.2.3', 'bin', 'install.sh',
+                                       'whisper.conf.example'))
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(source)
+        tar.extractall(source, **({'filter': 'data'} if hasattr(tarfile, 'data_filter') else {}))
     legacy_home, legacy_prefix = root / 'legacy-home', root / 'legacy-prefix'
     legacy_home.mkdir()
     old_home, old_prefix = env['HOME'], env['PREFIX']
@@ -234,9 +235,13 @@ with tempfile.TemporaryDirectory() as tmp, socket.socket() as reserved:
     try:
         run('bash', 'install.sh', '--no-build', '--no-packages', '--no-download', cwd=source)
         (legacy_prefix / 'bin/sh').symlink_to(shutil.which('sh'))
+        (legacy_home / '.config/whisperctl/whisper.conf').write_text(f'WHISPER_PORT={port}\n')
         widget('install')
         legacy_shortcuts = legacy_home / '.shortcuts/whisperctl'
         assert {f.name for f in legacy_shortcuts.iterdir()} == {'start', 'stop', 'restart', 'status'}
+        result = run(legacy_shortcuts / 'status', stdin=subprocess.DEVNULL)
+        assert 'whisperctl v0.2.3' in result.stdout and str(port) in result.stdout
+        assert not (legacy_home / '.whisper-watchdog').exists()
         widget('remove')
         assert not list(legacy_shortcuts.iterdir())
     finally:
